@@ -142,3 +142,8 @@ dialog::backdrop{background:#10233c9e}
  .nav-item .icon{display:none}
  .rail-link{min-height:39px}
 }
+
+.connect-state{max-width:1250px;margin:10px clamp(13px,2.3vw,34px) 0;background:var(--warm-bg);color:var(--warm);padding:7px 10px;border-radius:6px;font-size:.83rem;overflow-wrap:anywhere}
+button:disabled{cursor:wait;opacity:.7}
+
+.rail-note{overflow-wrap:anywhere}

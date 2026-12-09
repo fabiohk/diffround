@@ -5,14 +5,16 @@ export const lanes = {
   other: 'Fora da fila'
 };
 
-const submitted = new Set(['APPROVED', 'COMMENTED', 'CHANGES_REQUESTED']);
+const submitted = new Set(['APPROVED', 'COMMENTED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const actor = x => String(x ?? '').trim().toLowerCase();
 const stamp = x => Number.isFinite(Date.parse(x)) ? Date.parse(x) : 0;
 
 const humanReviews = pr => (pr.reviews ?? []).filter(r => r.actorType === 'human' && actor(r.by) &&
   actor(r.by) !== actor(pr.author) && submitted.has(r.state));
-export const latestReview = (pr,viewer) => humanReviews(pr)
-  .filter(r => actor(r.by) === actor(viewer)).sort((a,b) => stamp(b.at)-stamp(a.at))[0];
+export const latestReview = (pr,viewer) => {
+  const latest=humanReviews(pr).filter(r=>actor(r.by)===actor(viewer)).sort((a,b)=>stamp(b.at)-stamp(a.at))[0];
+  return latest?.state==='DISMISSED'?undefined:latest;
+};
 
 export function classify(pr, viewer) {
   const result = (lane, reason) => ({...pr, lane, reason});
@@ -44,6 +46,6 @@ export function getQueue(data, {repo='', stack='', lane='', query='', origin=''}
   return data.prs.map(pr => classify(pr, pr.viewer ?? data.viewer)).filter(pr =>
     (!origin || pr.instance === origin) && (!repo || pr.repo === repo) && (!stack || pr.stack === stack) &&
     (!lane || pr.lane === lane) &&
-    (!needle || `${pr.repo} #${pr.number} ${pr.title} ${pr.stack} ${pr.author}`.toLowerCase().includes(needle))
+    (!needle || `${pr.repo} #${pr.number} ${pr.title} ${pr.stack} ${pr.author} ${pr.authorLabel??''}`.toLowerCase().includes(needle))
   ).sort((a,b) => (stamp(a.readyAt) || Infinity) - (stamp(b.readyAt) || Infinity) || a.repo.localeCompare(b.repo) || a.number - b.number || (a.instance ?? '').localeCompare(b.instance ?? ''));
 }

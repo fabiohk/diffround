@@ -1,6 +1,6 @@
 {
   "name": "review-baton",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Local, provider-neutral code review inbox and CLI",
   "type": "module",
   "engines": {
@@ -13,6 +13,11 @@
     "app.js",
     "build.mjs",
     "cli.mjs",
+    "dashboard.mjs",
+    "connectors/",
+    "connectors.test.mjs",
+    "gitlab.test.mjs",
+    "bitbucket.test.mjs",
     "demo.html",
     "demo.mjs",
     "engine.mjs",
@@ -27,7 +32,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test.mjs",
+    "test": "node --test *.test.mjs test.mjs",
     "prepack": "npm run build"
   },
   "license": "MIT"
