@@ -7,7 +7,7 @@ const uuid=value=>{
 };
 const stamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value));
 const positive=value=>Number.isSafeInteger(value)&&value>0;
-const projectsFor=values=>{
+export const bitbucketRepositoryList=values=>{
   if(!Array.isArray(values)||!values.length||values.length>5)
     throw new Error('Informe de 1 a 5 repositórios no formato workspace/repo do Bitbucket Cloud.');
   return [...new Set(values.map(value=>{
@@ -38,7 +38,7 @@ const validRecord=(row,repo)=>row&&positive(row.id)&&typeof row.title==='string'
   row.destination?.repository?.full_name?.toLowerCase()===repo;
 
 export function bitbucketConnector({repos,token='',email='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=20}){
-  const projects=projectsFor(repos);
+  const projects=bitbucketRepositoryList(repos);
   if(!validToken(token)||email&&(!token||!validEmail(email))||!token&&!uuid(publicViewer))
     throw new BitbucketSourceError('auth','Informe autenticação válida do Bitbucket ou um UUID no modo público.');
   if(!positive(maxOpen)||maxOpen>50)throw new Error('Limite de PRs inválido para o conector Bitbucket.');

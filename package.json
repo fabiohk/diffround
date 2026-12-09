@@ -1,13 +1,14 @@
 {
   "name": "review-baton",
-  "version": "0.7.0",
-  "description": "Local, provider-neutral code review inbox and CLI",
+  "version": "0.8.0",
+  "description": "DiffRound: local, provider-neutral code review inbox, CLI and optional MCP",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "review-baton": "./cli.mjs"
+    "review-baton": "./cli.mjs",
+    "diffround": "./cli.mjs"
   },
   "files": [
     "app.js",
@@ -28,7 +29,17 @@
     "ARCHITECTURE.md",
     "context.mjs",
     "sources.mjs",
-    "providers-example.json"
+    "providers-example.json",
+    "local-config.mjs",
+    "queue-marks.mjs",
+    "mcp.mjs",
+    "mcp.test.mjs",
+    "prompts.mjs",
+    "prompts.test.mjs",
+    "local-config.test.mjs",
+    "feed.css",
+    "theme.js",
+    "HARNESS.md"
   ],
   "scripts": {
     "build": "node build.mjs",

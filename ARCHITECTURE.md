@@ -1,4 +1,4 @@
-# Arquitetura do ReviewBaton
+# Arquitetura do DiffRound
 
 O local conectado não exige importação. Uma mesma CLI abre o dashboard local
 ou imprime a fila no terminal. Apenas o processo Node toca nas credenciais.
@@ -13,12 +13,14 @@ flowchart TD
     Contract --> Engine["Motor: quem precisa agir e por quê"]
     Engine --> CLI["CLI"]
     Engine --> Dashboard["Dashboard local"]
+    Engine --> MCP["MCP opcional (stdio)"]
+    State["Perfil no disco: repos, marcas e prompts"] --- Engine
     CLI --> Handoff["Instrução / JSON de contexto"]
     Dashboard --> Handoff
 ```
 
 - **Adaptador**: `id`, `projects`, `read()`. A escolha do provedor e dos
-  repositórios acontece no comando de início, não por um proxy aberto no
+  repositórios é validada no comando connect, não por um proxy aberto no
   navegador. Só usa leitura e hosts oficiais específicos.
 - **Contrato**: dados v1 passam por `sources.mjs`, com identidade
   `provider@host/namespace/repo#id`, pessoa revisora por origem e capacidade
@@ -31,18 +33,17 @@ flowchart TD
   aplica checagem de origem e usa cache transitório de 30 segundos.
   Não grava credenciais nem o conteúdo dos PRs. Uma origem com erro não some
   silenciosamente: a UI mantém a leitura anterior com aviso.
-- **Dashboard e CLI**: o progresso da fila conectada fica na aba, não no
-  servidor Git e nem sincronizado com a CLI. Ações de origem não são implementadas.
-  O contexto para um agente é texto ou JSON sem diff, arquivos ou credenciais.
+- **Dashboard e CLI**: as marcações da fila conectada são locais, compartilhadas
+  com a CLI e separadas por origem, identidade e PR. Não são alterações no Git.
+  Instruções de revisão/entendimento são configuráveis no perfil local.
+- **Harness**: CLI direta ou MCP via stdio, ambos somente leitura no provedor;
+  contexto sem diff, arquivos ou credenciais, sem execução automática.
 - **Demo no site**: interface estática e dados fictícios; nenhum token ou
   conector real é configurado pelo site.
 
-## O que muda quando for hospedado?
+## Hospedagem não é pré-requisito
 
-A próxima entrega é instalar um **GitHub App** de leitura por repositório, com
-token temporário no servidor e consentimento de cada usuário, em vez de
-receber tokens pessoais no navegador. A interface deve abrir direto na fila.
-Podemos plugar OAuth do GitLab e do Bitbucket no mesmo contrato sem replicar
-o motor. Repositórios de empresas continuam sujeitos a aprovação dos
-administradores. Nem as contas conectadas ao ChatGPT nem as credenciais do
-desenvolvedor são um substituto para a autorização do usuário no produto.
+A v1 prioriza o modo local completo. O modo hospedado é uma opção futura
+se houver demanda. A interface de conectores serve como fronteira para
+outra forma de autenticação ou armazenamento no futuro. A demo estática
+não realiza consultas reais e não precisa de cadastro.

@@ -1,10 +1,17 @@
-import { githubConnector, githubCredential, GithubSourceError } from './github.mjs';
-import { gitlabConnector, gitlabCredential, GitlabSourceError } from './gitlab.mjs';
-import { bitbucketConnector, bitbucketCredential, BitbucketSourceError } from './bitbucket.mjs';
+import { githubConnector, githubCredential, githubRepositoryList, GithubSourceError } from './github.mjs';
+import { gitlabConnector, gitlabCredential, gitlabRepositoryList, GitlabSourceError } from './gitlab.mjs';
+import { bitbucketConnector, bitbucketCredential, bitbucketRepositoryList, BitbucketSourceError } from './bitbucket.mjs';
 
 export const providerFlags=['github','gitlab','bitbucket'];
 const registry={github:[githubCredential,githubConnector],gitlab:[gitlabCredential,gitlabConnector],
   bitbucket:[bitbucketCredential,bitbucketConnector]};
+
+const validators={github:githubRepositoryList,gitlab:gitlabRepositoryList,bitbucket:bitbucketRepositoryList};
+
+export function validateProjectRefs(id,refs) {
+  if(!providerFlags.includes(id))throw new Error('Escolha github, gitlab ou bitbucket.');
+  return validators[id](refs);
+}
 
 export const isConnectorError=e=>e instanceof GithubSourceError||e instanceof GitlabSourceError||e instanceof BitbucketSourceError;
 

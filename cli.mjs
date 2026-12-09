@@ -6,37 +6,55 @@ import { demo } from './demo.mjs';
 import { lanes, getQueue } from './engine.mjs';
 import { exportContext } from './context.mjs';
 import { agentBrief, activityMetrics, inboxSection, inView, nextInboxChange, releaseChecklist, workspaceRows } from './workspace.mjs';
-import { providerFlags, selectConnectors } from './connectors/index.mjs';
+import { providerFlags, selectConnectors, validateProjectRefs } from './connectors/index.mjs';
 import { serveDashboard } from './dashboard.mjs';
-const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: review-baton serve --github dono/repo [--port 4782] [--limit 10]';
-const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json' + githubHelp;
+import { connectionFlags, readConnections, saveConnection } from './local-config.mjs';
+import { readPrompts, writePrompts } from './prompts.mjs';
+import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
+const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor>\n     diffround serve | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
+const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
+const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json' + localHelp + githubHelp;
+const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
 let connection=null;
 try {
-  const { values, positionals } = parseArgs({allowPositionals:true,options:{
+  const { values:rawValues, positionals } = parseArgs({allowPositionals:true,options:{
     lane:{type:'string'}, repo:{type:'string'}, origin:{type:'string'}, stack:{type:'string'}, query:{type:'string'},
-    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},help:{type:'boolean'}
+    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},demo:{type:'boolean'},check:{type:'boolean'},file:{type:'string'},help:{type:'boolean'}
   }});
   const [cmd='list'] = positionals;
-  if (values.help) console.log(help);
+  if (rawValues.help) console.log(help);
+  else if (['connect','connections','disconnect'].includes(cmd)) await manageConnections(positionals,rawValues);
+  else if(cmd==='prompt') await managePrompt(positionals,rawValues);
   else {
+    if(rawValues.check||rawValues.file!==undefined)throw new Error(help);
+    const values=await connectionFlags(rawValues);
     const hasSource=providerFlags.some(id=>values[id]?.length);
     if(values.input&&hasSource)throw new Error('Escolha --input ou conectores diretos, nunca os dois.');
     if(!hasSource&&(values.public||values.viewer||values.limit!==undefined))throw new Error('Estas opções exigem um conector.');
     if(values.limit!==undefined&&(!/^\d{1,2}$/.test(values.limit)||Number(values.limit)<1||Number(values.limit)>20))throw new Error('O limite deve ficar entre 1 e 20 mudanças, por repositório.');
     if(values.port!==undefined&&cmd!=='serve')throw new Error('--port é uma opção de serve.');
-    if(hasSource)connection=await selectConnectors(values);
-    if(cmd==='serve'){
-      if(!connection||positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit'].includes(key)))throw new Error(help);
+    if(hasSource&&cmd!=='mcp')connection=await selectConnectors(values);
+    if(cmd==='mcp'){
+      if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','limit','input','demo'].includes(key)))throw new Error(help);
+      const {serveMcp}=await import('./mcp.mjs');
+      await serveMcp({readPrompts,readLocalMarks:data=>hasSource?readQueueMarks(data):{},readSource:async()=>{
+        if(!hasSource&&!values.input&&!values.demo)throw new Error('Configure uma conexão local ou escolha --demo.');
+        if(hasSource&&!connection)connection=await selectConnectors(values);
+        return loadSource(values.input);
+      }});
+    }else if(cmd==='serve'){
+      if(!connection)throw new Error('Configure um provedor com diffround connect github dono/repo ou passe um conector a este comando.');
+      if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit'].includes(key)))throw new Error(help);
       if(values.port!==undefined&&!/^\d{1,5}$/.test(values.port))throw new Error('Informe uma porta válida.');
       const {url}=await serveDashboard({connector:connection,port:values.port===undefined?4782:Number(values.port)});
-      console.log('ReviewBaton · abra '+url);
+      console.log('DiffRound · abra '+url);
     } else if (['context','brief','explain'].includes(cmd)) {
       const [, target] = positionals;
       if (positionals.length !== 2 || !(target==='next' || /^(?:[a-z0-9-]+@[a-z0-9.:-]+\/)?[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+#[a-z0-9_-]+$/i.test(target??''))) throw new Error('Informe projeto#123, origem@host/projeto#id ou next.');
-      if (Object.keys(values).some(key=>![...providerFlags,'json','input','public','viewer','limit'].includes(key))) throw new Error('Filtros de fila não se aplicam a este comando.');
+      if (Object.keys(values).some(key=>![...providerFlags,'json','input','public','viewer','limit','demo'].includes(key))) throw new Error('Filtros de fila não se aplicam a este comando.');
       const data = await loadSource(values.input);
-      const queue = getQueue(data);
-      const matches=target==='next' ? [queue.find(p=>p.lane==='again') ?? queue.find(p=>p.lane==='first')] :
+      const queue = workspaceRows(data,{local:await localMarks(data)});
+      const matches=target==='next' ? [nextInboxChange(queue)] :
         queue.filter(p=>identityKey(p.identity)===target || (!target.includes('@') &&
           (p.repo+'#'+p.number).toLowerCase()===target.toLowerCase()));
       if (matches.length>1) throw new Error('Seleção ambígua. Informe origem@host/projeto#id.');
@@ -44,15 +62,31 @@ try {
       if (!pr) throw new Error('Nenhum PR encontrado para esse contexto.');
       if(cmd==='context') console.log(JSON.stringify(exportContext(data, pr),null,2));
       else {
-        const brief=agentBrief(pr,cmd==='explain'?'explain':'review');
+        const mode=cmd==='explain'?'explain':'review';
+        const brief=agentBrief(pr,mode,(await readPrompts())[mode]);
         console.log(values.json?JSON.stringify({brief, context:exportContext(data,pr)},null,2):brief);
       }
     } else if (cmd==='inbox') {
       const section=positionals[1]??'now';
-      if (positionals.length>2||values.lane||!['now','watch','archive','next'].includes(section)) throw new Error(help);
+      const action=Object.hasOwn(markActions,section);
+      if((action?positionals.length!==3:positionals.length>2)||values.lane||
+         !action&&!['now','watch','archive','next'].includes(section))throw new Error(help);
+      if(action&&!connection)throw new Error('Conecte um provedor antes de marcar a fila local.');
       const data=await loadSource(values.input);
-      const rows=workspaceRows(data,values);
-      if(section==='next'){
+      const rows=workspaceRows(data,{...values,local:await localMarks(data)});
+      if(action){
+        const target=positionals[2];
+        const matching=target==='next'&&section==='take'?[nextInboxChange(rows)]:rows.filter(p=>
+          p.key===target||!target.includes('@')&&(p.repo+'#'+p.number).toLowerCase()===target.toLowerCase());
+        if(matching.length>1)throw new Error('Seleção ambígua. Informe origem@host/projeto#id.');
+        const row=matching[0];
+        if(!row)throw new Error('Nenhuma mudança corresponde a esse ID.');
+        if(section==='take'&&!(row.taken||row.pending&&!row.hidden))throw new Error('A revisão não está disponível na fila Agora.');
+        const [prop,value]=markActions[section];
+        await setQueueMark(row,prop,value);
+        console.log(values.json?JSON.stringify({id:row.key,action:section}):row.key+' · '+{
+          take:'Em acompanhamento',return:'Devolvida',hide:'Ocultada',restore:'Restaurada'}[section]);
+      }else if(section==='next'){
         const next=nextInboxChange(rows);
         console.log(values.json?JSON.stringify(next?exportContext(data,next):null,null,2):
           next?identityKey(next.identity)+'  '+next.title:'Nada para revisar.');
@@ -64,7 +98,7 @@ try {
     } else if (['review','active','approved','releases','mine','metrics'].includes(cmd)) {
       if (positionals.length!==1 || values.lane) throw new Error(help);
       const data=await loadSource(values.input);
-      const rows=workspaceRows(data,values);
+      const rows=workspaceRows(data,{...values,local:await localMarks(data)});
       if(cmd==='metrics'){
         const m=activityMetrics(data,rows);
         console.log(values.json?JSON.stringify(m,null,2):[m.recent,...m.weeks].map(r=>r.label+' · '+r.opened+' abertos · '+r.reviewed+' revisados').join('\n'));
@@ -87,6 +121,67 @@ try {
     }
   }
 } catch(e) { console.error(e.message); process.exitCode=1; }
+
+async function localMarks(data){return connection?readQueueMarks(data):{};}
+
+async function manageConnections([cmd,id,...refs],values){
+  if(cmd==='connections'){
+    if(id!==undefined||Object.keys(values).some(k=>!['check','json'].includes(k)))throw new Error(help);
+    const saved=await readConnections();
+    const rows=await Promise.all(providerFlags.map(async provider=>{
+      const projects=saved[provider]??[];
+      const row={provider,repositories:projects,status:projects.length?'configured':'not_configured'};
+      if(values.check&&projects.length){
+        try{
+          const connector=await selectConnectors({[provider]:projects,limit:'1'});
+          await connector.read();
+          row.status='connected';
+        }catch(e){row.status='error';row.error=e.message;}
+      }
+      return row;
+    }));
+    const labels={configured:'salvo (não testado)',connected:'leitura verificada',not_configured:'sem repositórios',error:'não conectou'};
+    console.log(values.json?JSON.stringify(rows,null,2):rows.map(row=>row.provider+': '+labels[row.status]+
+      (row.repositories.length?' · '+row.repositories.join(', '):'')+(row.error?' · '+row.error:'')).join('\n'));
+    if(rows.some(row=>row.status==='error'))process.exitCode=1;
+    return;
+  }
+  if(Object.keys(values).length||!providerFlags.includes(id))throw new Error(help);
+  if(cmd==='disconnect'){
+    if(refs.length)throw new Error(help);
+    await saveConnection(id,null);
+    console.log(id+': removido deste perfil local. A credencial não foi alterada.');
+    return;
+  }
+  const projects=validateProjectRefs(id,refs);
+  const connector=await selectConnectors({[id]:projects,limit:'1'});
+  const snapshot=await connector.read();
+  normalizeSnapshot(snapshot,id+'-live');
+  await saveConnection(id,projects);
+  console.log(id+': leitura verificada em '+projects.join(', ')+'.');
+  console.log('Abra o painel com diffround serve ou veja a fila com diffround inbox.');
+}
+
+async function managePrompt([,action,mode,...rest],values){
+  if(rest.length||!['show','set','reset'].includes(action)||!['review','explain'].includes(mode)||
+     Object.keys(values).some(k=>k!=='file')||(action==='set')!==(typeof values.file==='string'))throw new Error(help);
+  const prompts=await readPrompts();
+  if(action==='show'){console.log(prompts[mode]);return;}
+  let guidance='';
+  if(action==='set'){
+    const read=await open(values.file,'r');
+    try{
+      const stat=await read.stat();
+      if(!stat.isFile()||stat.size>4800)throw new Error('O texto deve ser um arquivo local de até 1.200 caracteres.');
+      const bytes=Buffer.alloc(4801);
+      const {bytesRead}=await read.read(bytes);
+      if(bytesRead>4800)throw new Error('O texto deve ser um arquivo local de até 1.200 caracteres.');
+      guidance=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,bytesRead)).trim();
+    }finally{await read.close();}
+  }
+  await writePrompts({...prompts,[mode]:guidance});
+  console.log('Orientações '+(guidance?'salvas':'restauradas')+' no perfil local.');
+}
 
 async function loadSource(file) {
   if(connection){

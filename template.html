@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
-<title>ReviewBaton · Sua fila de revisão</title>
+<meta name="color-scheme" content="light dark">
+<title>DiffRound · Sua fila de revisão</title>
 <meta name="description" content="Uma fila de revisão para saber o que pede sua atenção agora.">
 <style>/* STYLE */</style>
 </head>
@@ -14,12 +14,13 @@
   <aside class="rail">
     <div class="brand">
       <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="currentColor"/><path d="M9.5 23.5 21 12m-3.5 13 9-9m-4 9h4v-4" stroke="#13233b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="13" r="2" fill="#13233b"/></svg>
-      <div><strong>ReviewBaton</strong><span>Mesa de código</span></div>
+      <div><strong>DiffRound</strong><span>Fila de revisão</span></div>
     </div>
     <div class="rail-label">Sua mesa</div>
     <nav id="nav" aria-label="Visualizações"></nav>
     <div class="rail-bottom">
       <button id="source" type="button" class="rail-link"><span data-icon="box"></span><span>Fonte de dados</span></button>
+      <button id="prompt-settings" type="button" class="rail-link" aria-label="Sugestões de prompt" hidden><span data-icon="code"></span><span>Prompts</span></button>
       <button id="architecture" type="button" class="rail-link"><span data-icon="layers"></span><span>Como funciona</span></button>
       <div class="rail-note"><b id="mode"></b><span id="source-note"></span></div>
     </div>
