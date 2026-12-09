@@ -147,3 +147,9 @@ dialog::backdrop{background:#10233c9e}
 button:disabled{cursor:wait;opacity:.7}
 
 .rail-note{overflow-wrap:anywhere}
+
+.prompt-fields{display:grid;gap:5px}
+.prompt-fields label{font-weight:680;font-size:.85rem}
+.prompt-fields textarea{min-height:76px}
+.prompt-fields textarea+label{margin-top:6px}
+#prompt-state:empty{display:none}

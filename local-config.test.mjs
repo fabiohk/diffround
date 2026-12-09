@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { readConnections, saveConnection, connectionFlags } from './local-config.mjs';
+import { createDashboardServer } from './dashboard.mjs';
+import { demoRaw, normalizeSnapshot } from './sources.mjs';
+import { demo } from './demo.mjs';
+import { nextInboxChange, workspaceRows } from './workspace.mjs';
+import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
+const run=promisify(execFile);
+const root=import.meta.dirname;
+
+async function temp(t){
+  const dir=await mkdtemp(join(tmpdir(),'diffround-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  return dir;
+}
+test('connection profile persists provider choices, never credentials; explicit source overrides it',async t=>{
+  const dir=await temp(t),file=join(dir,'connections.json');
+  assert.deepEqual(await readConnections(file),{});
+  await saveConnection('github',['Org/Repo','org/repo'],file);
+  await saveConnection('gitlab',['Group/Nested/Name'],file);
+  await saveConnection('bitbucket',['Space/Repo'],file);
+  const read=()=>readConnections(file);
+  assert.deepEqual(await read(),{github:['org/repo'],gitlab:['group/nested/name'],bitbucket:['space/repo']});
+  if(process.platform!=='win32')assert.equal((await stat(file)).mode&0o777,0o600);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(file))),['version','github','gitlab','bitbucket']);
+  assert.deepEqual(await connectionFlags({input:'s.json'},{read}),{input:'s.json'});
+  assert.deepEqual(await connectionFlags({demo:true},{read}),{demo:true});
+  assert.deepEqual(await connectionFlags({github:['o/r']},{read}),{github:['o/r']});
+  await assert.rejects(connectionFlags({demo:true,input:'s.json'},{read}),/não pode/);
+  await assert.rejects(saveConnection('gitlab',['https://gitlab.com/o/r'],file));
+  await saveConnection('bitbucket',null,file);
+  assert.equal((await read()).bitbucket,undefined);
+  if(process.platform!=='win32'){
+    const link=join(dir,'link.json');
+    await symlink(file,link);
+    await assert.rejects(readConnections(link),/inválida/);
+  }
+});
+
+test('real CLI persists three validated connections and uses them without flags; failed update preserves selection',async t=>{
+  const dir=await temp(t),fake=join(dir,'fetch.mjs');
+  await writeFile(fake,`
+globalThis.fetch=async (input,options)=>{
+ const u=new URL(input);
+ if(options.method!=='GET')throw Error('write');
+ const ok=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:{'x-next-page':''}});
+ if(u.host==='api.github.com'){
+   if(options.headers.Authorization!=='Bearer fake-gh')return ok({},401);
+   if(u.pathname==='/user')return ok({login:'viewer'});
+   if(u.pathname.includes('/org/inaccessible/'))return ok({},404);
+   if(u.pathname.endsWith('/reviews'))return ok([]);
+   if(u.pathname==='/repos/org/repo/pulls')return ok([{number:7,state:'open',title:'Review requested',draft:false,
+      base:{repo:{full_name:'org/repo'},ref:'main'},head:{sha:'a'.repeat(40)},user:{login:'author'},requested_reviewers:[{login:'viewer'}]}]);
+ }
+ if(u.host==='gitlab.com'&&options.headers['PRIVATE-TOKEN']==='fake-gl'){
+   if(u.pathname==='/api/v4/user')return ok({username:'viewer'});
+   if(u.pathname.endsWith('/merge_requests'))return ok([]);
+ }
+ if(u.host==='api.bitbucket.org'&&options.headers.Authorization==='Bearer fake-bb'){
+   if(u.pathname==='/2.0/user')return ok({uuid:'{11111111-1111-1111-1111-111111111111}'});
+   if(u.pathname.endsWith('/pullrequests'))return ok({values:[]});
+ }
+ return ok({},500);
+};
+`);
+  const env={...process.env,REVIEWBATON_CONFIG_DIR:dir,REVIEWBATON_GITHUB_TOKEN:'fake-gh',
+    REVIEWBATON_GITLAB_TOKEN:'fake-gl',REVIEWBATON_BITBUCKET_TOKEN:'fake-bb',REVIEWBATON_BITBUCKET_EMAIL:''};
+  const cli=(...args)=>run(process.execPath,['--import',fake,join(root,'cli.mjs'),...args],{env});
+  for(const [id,ref] of [['github','org/repo'],['gitlab','team/project'],['bitbucket','work/repo']])await cli('connect',id,ref);
+  const status=JSON.parse((await cli('connections','--check','--json')).stdout);
+  assert.deepEqual(status.map(x=>x.status),['connected','connected','connected']);
+  await assert.rejects(cli('connect','github','org/inaccessible'));
+  const now=JSON.parse((await cli('inbox','now','--json')).stdout);
+  assert.equal(now[0].title,'Review requested');
+  assert(!JSON.stringify(await readConnections(join(dir,'connections.json'))).includes('fake'));
+  await cli('inbox','take','next');
+  assert.equal(JSON.parse((await cli('inbox','now','--json')).stdout).length,0);
+  assert.equal(JSON.parse((await cli('inbox','watch','--json')).stdout)[0].title,'Review requested');
+  await cli('inbox','return','org/repo#7');
+  assert.equal(JSON.parse((await cli('inbox','now','--json')).stdout).length,1);
+});
+
+test('dashboard uses private cross-process marks and refuses a cross-origin or unknown mutation',async t=>{
+  const dir=await temp(t),raw=demoRaw(demo),data=normalizeSnapshot(raw,'github');
+  const row=nextInboxChange(workspaceRows(data)),queueOptions={dir:join(dir,'queue')};
+  const connector={id:'github',read:async()=>raw};
+  const html=await readFile(join(root,'demo.html'),'utf8');
+  const server=createDashboardServer({connector,html,queueOptions});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const call=(path,value,originOverride=origin)=>fetch(origin+path,{method:'POST',
+    headers:{Origin:originOverride,'X-ReviewBaton-Request':'1',...(value?{'Content-Type':'application/json'}:{})},
+    ...(value?{body:JSON.stringify(value)}:{})});
+  const mutation={id:row.key,mark:'taken',value:true};
+  assert.equal((await call('/api/queue/write',mutation,'https://example.org')).status,403);
+  assert.equal((await call('/api/queue/write',mutation)).status,409);
+  assert.deepEqual((await (await call('/api/snapshot')).json()).local,{});
+  await setQueueMark(row,'taken',true,queueOptions);
+  assert.equal((await (await call('/api/queue/read')).json()).local[row.key].taken,true);
+  assert.equal((await (await call('/api/snapshot')).json()).local[row.key].taken,true);
+  const changed=await call('/api/queue/write',{...mutation,value:false});
+  assert.equal(changed.status,200);
+  assert.deepEqual({...await readQueueMarks(data,queueOptions)},{});
+  await setQueueMark(row,'hidden',true,queueOptions);
+  const changedViewer={...data,prs:data.prs.map(x=>({...x,viewer:'different-viewer'}))};
+  assert.deepEqual({...await readQueueMarks(changedViewer,queueOptions)},{});
+});

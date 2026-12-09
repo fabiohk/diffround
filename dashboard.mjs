@@ -2,15 +2,33 @@ import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isConnectorError } from './connectors/index.mjs';
-import { MAX_SNAPSHOT_BYTES, normalizeSnapshot } from './sources.mjs';
+import { identityKey, MAX_SNAPSHOT_BYTES, normalizeSnapshot } from './sources.mjs';
+import { MAX_PROMPTS_BYTES, readPrompts, validatePrompts, writePrompts } from './prompts.mjs';
 
-export function createDashboardServer({connector,html,allowedHost='',cacheMs=30000,now=Date.now}) {
+import { workspaceRows } from './workspace.mjs';
+import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
+
+async function requestJson(req,limit){
+  const ct=req.headers['content-type']||'',length=req.headers['content-length'];
+  if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(ct))throw Object.assign(new Error('Envie JSON.'),{status:415});
+  if(!/^\d+$/.test(length||'')||Number(length)>limit)throw Object.assign(new Error('Requisição grande demais.'),{status:413});
+  let size=0;
+  const chunks=[];
+  for await(const chunk of req){
+    size+=chunk.length;
+    if(size>limit)throw new Error('Requisição grande demais.');
+    chunks.push(chunk);
+  }
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
+}
+
+export function createDashboardServer({connector,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
   if(!connector?.id||typeof connector.read!=='function')throw new TypeError('Conector inválido.');
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Dashboard não foi compilado.');
   const jsHash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
   const page=html.replace('</head>','<meta name="reviewbaton-local" content="enabled">\n</head>');
-  let shared=null,cached=null,cachedAt=0;
+  let shared=null,cached=null,cachedNormalized=null,cachedAt=0;
   const originFor=req=>'http://'+req.headers.host;
   const headers={
     'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
@@ -30,29 +48,95 @@ export function createDashboardServer({connector,html,allowedHost='',cacheMs=300
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    if(req.url!=='/api/snapshot'||req.method!=='POST'){
+    if(req.method!=='POST'||!['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write'].includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
-    // Require same-origin initiation. No token ever goes to the browser.
+    // Strict same-origin local UI only; no cross-origin headers are returned.
     if(req.headers.origin!==originFor(req)||req.headers['x-reviewbaton-request']!=='1'||
        (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')||
-       req.headers['transfer-encoding']||
-       (req.headers['content-length']&&req.headers['content-length']!=='0')){
-      reply(res,403,{error:'Atualização aceita somente pela interface local.'});return;
+       req.headers['transfer-encoding']){
+      req.resume();reply(res,403,{error:'Atualização aceita somente pela interface local.'});return;
     }
-    if(cached&&now()-cachedAt<cacheMs){
-      reply(res,200,{...cached,cached:true});return;
+    if(req.url==='/api/prompts/write'){
+      const ct=req.headers['content-type']||'',length=req.headers['content-length'];
+      if(!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(ct)){
+        req.resume();reply(res,415,{error:'Envie as preferências em JSON.'});return;
+      }
+      if(!/^\d+$/.test(length||'')||Number(length)>MAX_PROMPTS_BYTES){
+        req.resume();reply(res,413,{error:'Preferências grandes demais.'});return;
+      }
+      let value;
+      try{
+        let actual=0;
+        const chunks=[];
+        for await(const chunk of req){
+          actual+=chunk.length;
+          if(actual>MAX_PROMPTS_BYTES)throw new Error();
+          chunks.push(chunk);
+        }
+        value=validatePrompts(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,actual))));
+      }catch(error){
+        reply(res,400,{error:error instanceof TypeError&&/^Use texto simples|^Não inclua tokens|^Informe apenas/.test(error.message)?
+          error.message:'Preferências inválidas. Use texto simples.'});
+        return;
+      }
+      try{reply(res,200,{prompts:await writePrompts(value,promptOptions)});}
+      catch{reply(res,500,{error:'Não consegui salvar as sugestões neste computador.'});}
+      return;
+    }
+    if(req.url==='/api/queue/write'){
+      let value;
+      try{value=await requestJson(req,4096);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Marcação inválida.'});return;}
+      if(!value||Object.keys(value).length!==3||typeof value.id!=='string'||
+         !['taken','hidden'].includes(value.mark)||typeof value.value!=='boolean'){
+        reply(res,400,{error:'Marcação inválida.'});return;
+      }
+      const snapshot=cachedNormalized;
+      const row=snapshot?.prs.find(p=>identityKey(p.identity)===value.id);
+      if(!row){reply(res,409,{error:'Atualize a fila antes de marcar esta mudança.'});return;}
+      try{
+        if(value.mark==='taken'&&value.value){
+          const local=await readQueueMarks(snapshot,queueOptions);
+          const candidate=workspaceRows(snapshot,{local}).find(p=>p.key===value.id);
+          if(!(candidate?.taken||candidate?.pending&&!candidate.hidden)){
+            reply(res,409,{error:'A revisão não está disponível na fila Agora.'});return;
+          }
+        }
+        await setQueueMark(row,value.mark,value.value,queueOptions);
+        reply(res,200,{local:await readQueueMarks(snapshot,queueOptions)});
+      }catch{reply(res,500,{error:'Não consegui salvar sua fila local.'});}
+      return;
+    }
+    if(req.headers['content-length']&&req.headers['content-length']!=='0'){
+      req.resume();reply(res,403,{error:'Atualização aceita somente pela interface local.'});return;
+    }
+    if(req.url==='/api/prompts/read'){
+      try{reply(res,200,{prompts:await readPrompts(promptOptions)});}
+      catch{reply(res,500,{error:'Não consegui ler as sugestões neste computador.'});}
+      return;
+    }
+    if(req.url==='/api/queue/read'){
+      if(!cachedNormalized){reply(res,409,{error:'Atualize a fila primeiro.'});return;}
+      try{reply(res,200,{local:await readQueueMarks(cachedNormalized,queueOptions)});}
+      catch{reply(res,500,{error:'Não consegui ler sua fila local.'});}
+      return;
     }
     try{
+      if(cached&&now()-cachedAt<cacheMs){
+        reply(res,200,{...cached,cached:true,local:await readQueueMarks(cachedNormalized,queueOptions)});return;
+      }
       if(!shared)shared=Promise.resolve().then(async()=>{
         const snapshot=await connector.read();
-        normalizeSnapshot(snapshot,connector.id);
+        const normalized=normalizeSnapshot(snapshot,connector.id);
         if(Buffer.byteLength(JSON.stringify(snapshot))>MAX_SNAPSHOT_BYTES)throw new Error('Resposta grande demais.');
+        cachedNormalized=normalized;
         cached={snapshot,connector:connector.id};
         cachedAt=now();
         return cached;
       }).finally(()=>{shared=null;});
-      reply(res,200,{...await shared,cached:false});
+      const content=await shared;
+      reply(res,200,{...content,cached:false,local:await readQueueMarks(cachedNormalized,queueOptions)});
     }catch(e){
       const classified=isConnectorError(e);
       reply(res,classified&&e.kind==='rate'?429:502,{error:classified?e.message:'Não foi possível atualizar a fonte agora.'});
@@ -62,10 +146,10 @@ export function createDashboardServer({connector,html,allowedHost='',cacheMs=300
   return server;
 }
 
-export async function serveDashboard({connector,port=4782,html}) {
+export async function serveDashboard({connector,port=4782,html,promptOptions,queueOptions}) {
   if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Informe uma porta válida.');
   const body=html??await readFile(new URL('demo.html',import.meta.url),'utf8');
-  const server=createDashboardServer({connector,html:body});
+  const server=createDashboardServer({connector,html:body,promptOptions,queueOptions});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});

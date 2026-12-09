@@ -1,7 +1,7 @@
-# ReviewBaton
+# DiffRound
 
-Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem o mesmo
-snapshot. Escolha o que revisar, acompanhe o que voltou e prepare o contexto
+Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem as mesmas
+origens e compartilham a fila local. Escolha o que revisar, acompanhe o que voltou e prepare o contexto
 para um agente sem publicar comentários nem alterar o servidor Git.
 
 ## Dashboard
@@ -24,9 +24,9 @@ não precisa de credenciais.
 - **Como funciona** mostra a arquitetura também descrita em
   [ARCHITECTURE.md](ARCHITECTURE.md).
 
-A demo persiste ações no navegador, sem sincronização. Snapshots importados
+A demo persiste ações no navegador, separadas da fila conectada. Snapshots importados
 são lidos na memória da aba. A exportação em **Fonte de dados** contém o
-snapshot de origem para a CLI, não as ações pessoais do navegador.
+snapshot de origem para a CLI, não as marcações pessoais.
 
 ## CLI
 
@@ -48,29 +48,47 @@ npm test
 `list` e `next` preservam a fila por `--lane first|again|author|other` e
 `--repo`, `--stack`, `--query` e `--origin`. `context` retorna sempre JSON,
 enquanto `brief` e `explain` retornam texto por padrão e aceitam `--json`.
-`npm pack` gera um pacote instalável localmente com o binário `review-baton`.
+`npm pack` gera um pacote instalável localmente com `diffround` e o alias
+`review-baton`.
 
-## Conectar ao provedor sem arquivo
+## Conectar uma vez, usar na CLI e no dashboard
 
-Instale o pacote local com `npm pack` e `npm install -g ./review-baton-0.7.0.tgz`,
-ou substitua `review-baton` por `node cli.mjs` no checkout.
+Instale a partir do checkout: `npm pack` e
+`npm install -g ./review-baton-0.8.0.tgz`. O nome do pacote ainda é
+`review-baton`. Você também pode trocar `diffround` por `node cli.mjs`.
 
 ```sh
-# GitHub: use seu login já configurado no gh.
-review-baton inbox now --github dono/repo
-review-baton serve --github dono/repo
+# GitHub: aproveite o login local do GitHub CLI.
+gh auth login --hostname github.com
+diffround connect github dono/repo
 
-# Rode com os respectivos tokens disponíveis no ambiente do terminal.
-review-baton serve --gitlab grupo/projeto --bitbucket workspace/repo
+# GitLab e Bitbucket: carregue as credenciais no ambiente local primeiro.
+diffround connect gitlab grupo/projeto
+diffround connect bitbucket workspace/repo
 
-# Teste público sem token, um provedor por vez.
-review-baton serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit 3
+diffround connections --check
+diffround inbox now
+diffround serve
 ```
 
-O comando `serve` imprime o endereço para abrir o dashboard neste computador.
-Na página, **Atualizar conectores** faz a leitura diretamente. Escolha os
-repositórios nos argumentos; o app não lista nem lê todos os repositórios da
-conta. O JSON continua útil para exportação, importação offline e agentes.
+`connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
+Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
+da origem. `diffround disconnect bitbucket` tira apenas o provedor do perfil
+local. O app guarda a seleção (não os tokens), em `$XDG_CONFIG_HOME/review-baton`
+ou `~/.config/review-baton` no Unix, `%APPDATA%/review-baton` no Windows.
+É possível escolher um diretório com `REVIEWBATON_CONFIG_DIR` absoluto.
+
+```sh
+diffround inbox take next           # o dashboard mostra em Acompanhando
+diffround inbox watch --json
+# Flags explícitas substituem o perfil só para este comando:
+diffround serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit 3
+```
+
+`serve` imprime a página local. Ela consulta as mesmas origens e lê as
+marcações ao atualizar ou ao voltar para a janela. Conexões mudam ao
+reiniciar `serve`. JSON é opcional para exportar ou trabalhar offline.
+Use `--input arquivo.json` ou `--demo` para ignorar o perfil.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
@@ -89,6 +107,25 @@ erro. O cache de 30 segundos é só em memória.
 **A demo hospedada continua fictícia.** O modo conectado está no dashboard
 local. Instalação multiusuário no navegador e suporte a GitLab self-managed,
 GitHub Enterprise Server e Bitbucket Data Center são trabalhos futuros.
+
+## Agentes e instruções
+
+A CLI funciona por conta própria. `diffround brief next` sugere uma instrução
+de revisão; `diffround explain next` usa o modo de entendimento. No dashboard
+conectado, **Prompts** permite personalizar as duas instruções. A CLI também
+pode gravar a orientação de um arquivo de texto local:
+
+```sh
+diffround prompt set review --file orientacoes.txt
+diffround prompt show review
+diffround prompt reset review
+diffround mcp
+```
+
+O [MCP opcional](HARNESS.md) usa stdio, sem porta extra: Claude Desktop, Claude
+Code, Codex e OpenCode podem consultar fila e contexto. O servidor não executa
+agentes nem envia alterações aos provedores. Modelos usados pelo harness
+podem rodar na nuvem; selecione o que compartilhar de repos privados.
 
 ## Snapshot v1
 

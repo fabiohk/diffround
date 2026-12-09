@@ -33,7 +33,7 @@ const uiMedium=()=>matchMedia('(max-width: 860px)').matches;
 const uiStore='reviewbaton-inbox-v2';
 const uiEmptyMarks=()=>Object.create(null);
 const uiLive=!!document.querySelector('meta[name="reviewbaton-local"]');
-let uiConnected=false,uiLoading=false,uiSyncVersion=0,uiStatus='';
+let uiConnected=false,uiLoading=false,uiMarkBusy=false,uiSyncVersion=0,uiStatus='';
 function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'?x:{};}catch{return {};}}
 let uiSaved=uiRead(),uiRound=uiSaved.round===1?1:0,uiLocal=Object.assign(uiEmptyMarks(),uiSaved.local||{});
 let uiData,uiRaw,uiDemo=true,uiView='now',uiFocus='',uiTimer,uiPopup=null,uiTrigger=null,uiRows=[];
@@ -76,7 +76,7 @@ function uiEntry(p){
 }
 function uiWhy(p){
   if(p.hidden)return 'Você ocultou este PR. Restaure para que ele volte à fila correspondente.';
-  if(p.taken)return 'Você marcou este PR como em andamento neste navegador.';
+  if(p.taken)return 'Você marcou este PR como em andamento na sua fila.';
   if(p.lane==='again')return uiCommitCount(p)+' '+(uiCommitCount(p)===1?'commit chegou':'commits chegaram')+' depois da sua última revisão.';
   if(p.approved)return 'Sua aprovação ainda vale para o commit atual no snapshot.';
   if(p.release)return 'Confira quais mudanças dessa release já tiveram a sua revisão.';
@@ -105,7 +105,7 @@ function uiInspect(p){
     '</div><div class="inspect-actions">'+
     (p.webUrl?'<a href="'+uiEsc(p.webUrl)+'" target="_blank" rel="noopener noreferrer">Abrir na origem</a>':'')+
     (!p.hidden?uiAction('hide','Ocultar da mesa','quiet'):'')+'</div>'+
-    (p.pending||p.taken?'<p class="caption">Iniciar ou devolver muda só a sua fila neste navegador.</p>':'')+'</div></div></div>';
+    (p.pending||p.taken?'<p class="caption">Iniciar ou devolver muda só a sua fila local.</p>':'')+'</div></div></div>';
 }
 function uiRender() {
   uiRows=workspaceRows(uiData,{repo:uiId('repo').value,origin:uiId('origin').value,
@@ -137,32 +137,74 @@ function uiRender() {
 }
 function uiHeader(title){return '<div class="sheet-head"><h2 id="dialog-title">'+title+'</h2><button type="button" class="quiet" data-action="close" aria-label="Fechar">'+uiIcon('close')+'</button></div>';}
 function uiCommand(p,intent){
-  const command="review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'";
+  const quote=s=>"'"+String(s).replace(/'/g,String.fromCharCode(39,34,39,34,39))+"'";
+  const command="diffround "+(intent==='review'?'brief':'explain')+" "+quote(p.key);
   if(uiConnected){
-    const provider=p.identity.provider;
-    const source=(uiRaw.sync?.sources??[]).find(s=>s.provider===provider);
-    const quote=s=>"'"+String(s).replace(/'/g,String.fromCharCode(39,34,39,34,39))+"'";
-    if(source&&['github','gitlab','bitbucket'].includes(provider))
-      return command+' --'+provider+' '+quote(p.identity.project)+(source.publicOnly?' --public --viewer '+quote(p.viewer):'');
+    const sources=(uiRaw.sync?.sources??[]).filter(s=>['github','gitlab','bitbucket'].includes(s.provider)&&Array.isArray(s.projects));
+    return command+sources.flatMap(source=>source.projects.map(repo=>' --'+source.provider+' '+quote(repo))).join('')+
+      (sources.length===1&&sources[0].publicOnly?' --public --viewer '+quote(uiRaw.viewer):'');
   }
-  return command+(uiDemo&&!uiRound?'':" --input snapshot.json");
+  return command+(uiDemo&&!uiRound?' --demo':" --input snapshot.json");
+}
+let uiPrompts={review:'',explain:''},uiPromptReady=false,uiPromptLoading=null;
+const uiBrief=(p,intent)=>agentBrief(p,intent,uiPrompts[intent]||'');
+async function uiRequestPrompts(action,values){
+  const headers={'X-ReviewBaton-Request':'1'};
+  if(values)headers['Content-Type']='application/json';
+  const res=await fetch('/api/prompts/'+action,{method:'POST',headers,cache:'no-store',
+    ...(values?{body:JSON.stringify(values)}:{})});
+  const result=await res.json();
+  if(!res.ok||typeof result.prompts?.review!=='string'||typeof result.prompts?.explain!=='string')
+    throw new Error(typeof result.error==='string'?result.error:'Não consegui carregar as sugestões.');
+  return result.prompts;
+}
+function uiLoadPrompts(){
+  if(!uiLive)return Promise.resolve(false);
+  if(!uiPromptLoading)uiPromptLoading=uiRequestPrompts('read').then(p=>{
+    uiPrompts=p;uiPromptReady=true;
+    if(uiPopup?.kind==='packet'){
+      const field=uiId('instruction');
+      if(field&&!field.matches(':focus'))field.value=uiBrief(uiPopup.p,uiPopup.intent);
+    }
+    return true;
+  }).catch(()=>false).finally(()=>{uiPromptLoading=null;});
+  return uiPromptLoading;
+}
+function uiPromptsSheet(p,trigger,intent){
+  uiDialog('prompts',p,trigger,intent);
+  if(!uiPromptReady)void uiLoadPrompts().then(ok=>{
+    if(uiPopup?.kind!=='prompts')return;
+    if(ok)uiDialog('prompts',p,trigger,intent);
+    else {
+      uiId('prompt-state').textContent='Não consegui ler as preferências locais. Feche e tente novamente.';
+    }
+  });
 }
 function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
   const d=uiId('dialog'),s=uiId('sheet');
   if(!d.open)uiTrigger=trigger;
   uiPopup={kind,p,intent};
-  if(kind==='architecture'){
+  if(kind==='prompts'){
+    s.innerHTML=uiHeader('Sugestões de prompt')+
+      '<p>Acrescente uma orientação para cada modo. Deixe o campo vazio para usar só o padrão. As instruções ficam neste computador e não executam o agente.</p>'+
+      '<div class="prompt-fields">'+
+      '<label for="prompt-review">Revisar</label><textarea id="prompt-review" rows="3" maxlength="1200" placeholder="Ex.: Priorize compatibilidade e cobertura dos testes."'+(uiPromptReady?'':' disabled')+'>'+uiEsc(uiPrompts.review)+'</textarea>'+
+      '<label for="prompt-explain">Entender a mudança</label><textarea id="prompt-explain" rows="3" maxlength="1200" placeholder="Ex.: Explique primeiro o fluxo e depois o impacto para o usuário."'+(uiPromptReady?'':' disabled')+'>'+uiEsc(uiPrompts.explain)+'</textarea></div>'+
+      '<p class="caption">Até 1.200 caracteres por modo. Não cole senhas, tokens, chaves ou código do repositório.</p>'+
+      '<div class="sheet-actions">'+(uiPromptReady?uiAction('save-prompts','Salvar instruções','primary'):'')+(p?uiAction('return-packet','Voltar à instrução'):'')+'</div>'+
+      '<p class="caption" id="prompt-state" role="status">'+(uiPromptReady?'':'Carregando preferências locais…')+'</p>';
+  }else if(kind==='architecture'){
     s.innerHTML=uiHeader('Como funciona')+'<p>A CLI e o dashboard são duas entradas para o mesmo motor. Hoje, o fluxo é local:</p>'+
-      '<ol class="diagram"><li><b>Dados fictícios ou snapshot JSON v1</b><span>GitHub, GitLab.com e Bitbucket Cloud podem alimentar a fila no modo local. A demo hospedada ainda não conecta contas.</span></li>'+
+      '<ol class="diagram"><li><b>Conectar uma vez</b><span>Escolha os repositórios no terminal. GitHub, GitLab.com e Bitbucket Cloud alimentam a fila local. A demo usa dados fictícios.</span></li>' +
       '<li><b>Normalização e fila</b><span>O motor identifica cada mudança por origem, host, repositório e ID. Só sinaliza retorno quando há evidência do commit novo.</span></li>'+
-      '<li class="split"><div><b>Dashboard</b><span>Lê o arquivo na aba e mantém ações locais.</span></div><div><b>CLI</b><span>Lê o mesmo arquivo e usa as mesmas regras.</span></div></li>'+
-      '<li><b>Contexto pro agente</b><span>Saem JSON e instrução de leitura. O ReviewBaton não roda o agente nem publica nada.</span></li></ol>'+
-      '<p class="caption">O site serve a interface estática. Para conectar, o processo local da CLI faz a leitura sem enviar credenciais à aba.</p>';
+      '<li class="split"><div><b>Dashboard</b><span>Consulta os conectores no processo local.</span></div><div><b>CLI</b><span>Usa as mesmas origens e marcações da fila.</span></div></li>'+
+      '<li><b>Contexto pro agente</b><span>CLI e MCP opcional leem contexto e instruções configuráveis. Nenhum agente é executado.</span></li></ol>'+
+      '<p class="caption">Credenciais ficam no processo local, fora do navegador e do contexto exportado.</p>';
   }else if(kind==='source'){
     const githubActions=uiLive?uiAction('remote','Atualizar conectores','primary'):'';
     s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiConnected?'Conectores somente leitura. O processo local busca os PRs ou MRs; a aba não recebe credenciais.':
       uiDemo&&!uiLive?'Você está vendo a demo. Para ler PRs reais, abra o dashboard local com a CLI.':'Arquivo opcional. Você pode voltar a consultar os conectores a qualquer momento.')+'</p>'+
-      (!uiLive?'<pre>review-baton serve --github dono/repo</pre>':'')+
+      (!uiLive?'<pre>diffround connect github dono/repo\ndiffround serve</pre>':'')+
       '<p class="caption">O snapshot exportado pode ser usado offline; ele não inclui seu progresso local.</p>'+
       '<div class="sheet-actions">'+githubActions+uiAction('import','Abrir snapshot JSON')+uiAction('download','Baixar snapshot para a CLI')+
       (uiLive?'':uiAction('reset','Restaurar demo'))+'</div>';
@@ -174,10 +216,10 @@ function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
     s.innerHTML=uiHeader('Contexto pro agente')+'<p>'+uiEsc(p.title)+'</p>'+
       '<div class="sheet-actions"><button type="button" data-action="mode-review" class="'+(intent==='review'?'primary':'quiet')+'" aria-pressed="'+(intent==='review')+'">Revisar</button>'+
       '<button type="button" data-action="mode-explain" class="'+(intent==='explain'?'primary':'quiet')+'" aria-pressed="'+(intent==='explain')+'">Entender a mudança</button></div>'+
-      '<textarea id="instruction" readonly aria-label="Instrução para o agente">'+uiEsc(agentBrief(p,intent))+'</textarea>'+
+      '<textarea id="instruction" readonly aria-label="Instrução para o agente">'+uiEsc(uiBrief(p,intent))+'</textarea>'+
       '<details><summary>Comando CLI</summary><pre>'+uiEsc(cmd)+'</pre>'+uiAction('copy-cli','Copiar comando')+'</details>'+
       '<details><summary>Contexto JSON</summary><pre>'+uiEsc(json)+'</pre>'+uiAction('copy-json','Copiar JSON')+'</details>'+
-      '<div class="sheet-actions">'+uiAction('copy-brief','Copiar instrução','primary')+'</div><p class="caption mini">Só copia texto. Nenhum agente é executado.</p><p class="caption" id="clipboard-state" role="status"></p>';
+      '<div class="sheet-actions">'+uiAction('copy-brief','Copiar instrução','primary')+(uiLive?uiAction('edit-prompts','Configurar sugestões'):'')+'</div><p class="caption mini">Só copia texto. Nenhum agente é executado.</p><p class="caption" id="clipboard-state" role="status"></p>';
   }
   if(!d.open)d.showModal();
 }
@@ -196,14 +238,28 @@ async function uiCopy(v){
     status.textContent=ok?'Copiado. Nenhum agente foi executado.':'Não copiou automaticamente. O texto está selecionado para copiar.';
   }
 }
-function uiApply(action,p){
+async function uiApply(action,p){
   if(!p)return;
   if(action==='packet'){if(p.hidden)return;uiDialog('packet',p);return;}
   if(action!=='take'&&action!=='hide')return;
   const prop=action==='take'?'taken':'hidden',next=!p[prop];
-  if(action==='take'&&!p.taken&&!p.pending)return;
-  uiLocal[p.key]={...uiLocal[p.key],[prop]:next};
-  uiSave();
+  if(action==='take'&&!p.taken&&!p.pending||uiMarkBusy)return;
+  if(uiConnected){
+    const version=uiSyncVersion;
+    uiMarkBusy=true;
+    try{
+      const res=await fetch('/api/queue/write',{method:'POST',headers:{'X-ReviewBaton-Request':'1','Content-Type':'application/json'},
+        body:JSON.stringify({id:p.key,mark:prop,value:next}),cache:'no-store'});
+      const result=await res.json();
+      if(version!==uiSyncVersion||!uiConnected)return;
+      if(!res.ok)throw new Error(result.error||'Não foi possível marcar a revisão.');
+      uiLocal=Object.assign(uiEmptyMarks(),result.local);
+    }catch(error){uiToast(error.message||'Não foi possível marcar a revisão.');return;}
+    finally{uiMarkBusy=false;}
+  }else{
+    uiLocal[p.key]={...uiLocal[p.key],[prop]:next};
+    uiSave();
+  }
   const updated=workspaceRows(uiData,{local:uiLocal}).find(r=>r.key===p.key);
   if(updated){uiView=inboxSection(updated);uiFocus=updated.key;}
   if(uiId('dialog').open)uiId('dialog').close();
@@ -211,9 +267,9 @@ function uiApply(action,p){
   uiId('queue-heading').focus();
   uiToast(action==='take'?(next?'Revisão iniciada. Está em Acompanhando.':'PR devolvido à fila correspondente.'):(next?'PR guardado em Fora da fila.':'PR restaurado na mesa.'));
 }
-uiId('next').addEventListener('click',()=>{
+uiId('next').addEventListener('click',async()=>{
   const p=nextInboxChange(uiRows);if(!p||uiView!=='now')return;
-  uiApply('take',p);
+  await uiApply('take',p);
   const row=uiRows.find(candidate=>candidate.key===p.key);
   if(row&&uiMedium())uiSelect(row,uiId('queue-heading'));
 });
@@ -232,6 +288,7 @@ uiId('filters').addEventListener('click',()=>{
 });
 for(const id of ['repo','origin','sort','search'])uiId(id).addEventListener(id==='search'?'input':'change',uiRender);
 uiId('architecture').addEventListener('click',()=>uiDialog('architecture'));
+uiId('prompt-settings').addEventListener('click',e=>uiPromptsSheet(null,e.currentTarget));
 uiId('source').addEventListener('click',()=>uiDialog('source'));
 uiId('refresh').addEventListener('click',()=>{
   if(uiLive){void uiLoadRemote();return;}
@@ -250,6 +307,23 @@ uiId('sheet').addEventListener('click',async e=>{
   if(!a||!uiPopup)return;
   const {p,intent}=uiPopup;
   if(a==='close'){uiId('dialog').close();return;}
+  if(a==='edit-prompts'&&uiLive){uiPromptsSheet(p,uiTrigger,intent);return;}
+  if(a==='return-packet'&&p){uiDialog('packet',p,uiTrigger,intent);return;}
+  if(a==='save-prompts'&&uiLive&&uiPopup.kind==='prompts'){
+    const popup=uiPopup,button=e.target.closest('[data-action]'),status=uiId('prompt-state');
+    const values={review:uiId('prompt-review').value,explain:uiId('prompt-explain').value};
+    button.disabled=true;
+    try{
+      uiPrompts=await uiRequestPrompts('write',values);uiPromptReady=true;
+      if(uiPopup===popup){
+        if(uiId('prompt-review').value===values.review)uiId('prompt-review').value=uiPrompts.review;
+        if(uiId('prompt-explain').value===values.explain)uiId('prompt-explain').value=uiPrompts.explain;
+        status.textContent='Instruções salvas neste computador.';
+      }
+    }catch(err){if(uiPopup===popup)status.textContent=err.message||'Não consegui salvar as instruções.';}
+    finally{button.disabled=false;}
+    return;
+  }
   if(a==='reset'){
     uiDemo=true;uiRound=0;uiLocal=uiEmptyMarks();uiSeed();uiSave();uiView='now';uiFocus='';
     uiClear();uiControls();uiRender();uiId('dialog').close();uiToast('Demo restaurada.');return;
@@ -265,7 +339,7 @@ uiId('sheet').addEventListener('click',async e=>{
     uiId('sheet').querySelector('[aria-pressed=true]')?.focus();return;
   }
   if(a==='copy-json')return uiCopy(JSON.stringify(exportContext(uiData,p),null,2));
-  if(a==='copy-brief')return uiCopy(agentBrief(p,intent));
+  if(a==='copy-brief')return uiCopy(uiBrief(p,intent));
   if(a==='copy-cli')return uiCopy(uiCommand(p,intent));
   uiApply(a,p);
 });
@@ -285,7 +359,7 @@ uiId('snapshot').addEventListener('change',async e=>{
   }catch{uiToast('Não foi possível abrir. Use um snapshot v1 de até 5 MiB.');}
 });
 async function uiLoadRemote(){
-  if(!uiLive||uiLoading)return;
+  if(!uiLive||uiLoading||uiMarkBusy)return;
   const id=++uiSyncVersion;
   uiLoading=true;uiStatus='Buscando nas origens configuradas…';uiRender();
   try{
@@ -298,7 +372,9 @@ async function uiLoadRemote(){
     if(!uiConnected||normalized.viewer!==uiData.viewer){
       uiLocal=uiEmptyMarks();uiView='now';uiFocus='';uiClear();
     }
-    uiConnected=true;uiDemo=false;uiRaw=result.snapshot;uiData=normalized;uiControls();
+    uiConnected=true;uiDemo=false;uiRaw=result.snapshot;uiData=normalized;
+    uiLocal=Object.assign(uiEmptyMarks(),result.local);
+    uiControls();
     const warnings=Array.isArray(uiRaw.sync?.warnings)?uiRaw.sync.warnings.filter(x=>typeof x==='string').join(' '):'';
     uiStatus=[result.cached?'Usando a leitura dos últimos 30 segundos.':'',warnings].filter(Boolean).join(' ');
     if(!warnings)uiToast(result.cached?'Fila já está atualizada.':'Fila atualizada direto das origens.');
@@ -309,7 +385,21 @@ async function uiLoadRemote(){
     if(id===uiSyncVersion){uiLoading=false;uiRender();}
   }
 }
+window.addEventListener('focus',async()=>{
+  if(!uiConnected||uiLoading||uiMarkBusy)return;
+  const version=uiSyncVersion;
+  try{
+    const res=await fetch('/api/queue/read',{method:'POST',headers:{'X-ReviewBaton-Request':'1'},cache:'no-store'});
+    if(!res.ok)return;
+    const {local}=await res.json();
+    if(version===uiSyncVersion&&uiConnected&&!uiMarkBusy){
+      uiLocal=Object.assign(uiEmptyMarks(),local);
+      uiRender();
+    }
+  }catch{}
+});
 if(uiLive){
+  uiId('prompt-settings').hidden=false;void uiLoadPrompts();
   uiDemo=false;uiLocal=uiEmptyMarks();
   uiRaw={schemaVersion:1,viewer:'local',asOf:new Date().toISOString(),prs:[]};
   uiData=normalizeSnapshot(uiRaw,'connecting');
