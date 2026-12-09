@@ -5,7 +5,8 @@ import { demoSnapshot, identityKey, MAX_SNAPSHOT_BYTES, normalizeSnapshot } from
 import { demo } from './demo.mjs';
 import { lanes, getQueue } from './engine.mjs';
 import { exportContext } from './context.mjs';
-const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs context <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json';
+import { agentBrief, activityMetrics, inboxSection, inView, nextInboxChange, releaseChecklist, workspaceRows } from './workspace.mjs';
+const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json';
 try {
   const { values, positionals } = parseArgs({allowPositionals:true,options:{
     lane:{type:'string'}, repo:{type:'string'}, origin:{type:'string'}, stack:{type:'string'}, query:{type:'string'},
@@ -13,10 +14,10 @@ try {
   }});
   const [cmd='list'] = positionals;
   if (values.help) console.log(help);
-  else if (cmd === 'context') {
+  else if (['context','brief','explain'].includes(cmd)) {
     const [, target] = positionals;
     if (positionals.length !== 2 || !(target==='next' || /^(?:[a-z0-9-]+@[a-z0-9.:-]+\/)?[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+#[a-z0-9_-]+$/i.test(target??''))) throw new Error('Informe projeto#123, origem@host/projeto#id ou next.');
-    if (Object.keys(values).some(key=>key!=='json' && key!=='input')) throw new Error('context aceita somente --json e --input.');
+    if (Object.keys(values).some(key=>key!=='json' && key!=='input')) throw new Error('Este comando aceita somente --json e --input.');
     const data = await loadSource(values.input);
     const queue = getQueue(data);
     const matches=target==='next' ? [queue.find(p=>p.lane==='again') ?? queue.find(p=>p.lane==='first')] :
@@ -25,7 +26,39 @@ try {
     if (matches.length>1) throw new Error('Seleção ambígua. Informe origem@host/projeto#id.');
     const pr=matches[0];
     if (!pr) throw new Error('Nenhum PR encontrado para esse contexto.');
-    console.log(JSON.stringify(exportContext(data, pr),null,2));
+    if(cmd==='context') console.log(JSON.stringify(exportContext(data, pr),null,2));
+    else {
+      const brief=agentBrief(pr,cmd==='explain'?'explain':'review');
+      console.log(values.json?JSON.stringify({brief, context:exportContext(data,pr)},null,2):brief);
+    }
+  } else if (cmd==='inbox') {
+    const section=positionals[1]??'now';
+    if (positionals.length>2||values.lane||!['now','watch','archive','next'].includes(section)) throw new Error(help);
+    const data=await loadSource(values.input);
+    const rows=workspaceRows(data,values);
+    if(section==='next'){
+      const next=nextInboxChange(rows);
+      console.log(values.json?JSON.stringify(next?exportContext(data,next):null,null,2):
+        next?identityKey(next.identity)+'  '+next.title:'Nada para revisar.');
+    }else{
+      const selected=rows.filter(p=>inboxSection(p)===section);
+      console.log(values.json?JSON.stringify(selected.map(p=>({identity:p.identity,title:p.title,section,ci:p.ci})),null,2):
+        selected.length?selected.map(p=>identityKey(p.identity)+'  '+p.title).join('\n'):'Nenhuma mudança nesta visão.');
+    }
+  } else if (['review','active','approved','releases','mine','metrics'].includes(cmd)) {
+    if (positionals.length!==1 || values.lane) throw new Error(help);
+    const data=await loadSource(values.input);
+    const rows=workspaceRows(data,values);
+    if(cmd==='metrics'){
+      const m=activityMetrics(data,rows);
+      console.log(values.json?JSON.stringify(m,null,2):[m.recent,...m.weeks].map(r=>r.label+' · '+r.opened+' abertos · '+r.reviewed+' revisados').join('\n'));
+    }else{
+      const selected=rows.filter(p=>inView(p,cmd));
+      const summary=selected.map(p=>({identity:p.identity,number:p.number,title:p.title,state:p.lane,ci:p.ci,
+        approvals:p.approvals?.length??null, size:p.size, release:releaseChecklist(p)}));
+      console.log(values.json?JSON.stringify(summary,null,2):summary.length?summary.map(p=>identityKey(p.identity)+'  '+p.title+' · CI: '+p.ci+
+        (p.release?' · '+p.release.covered.length+'/'+p.release.total+' cobertas':'')).join('\n'):'Nenhuma mudança nesta seleção.');
+    }
   } else {
     if (positionals.length>1 || !['list','next'].includes(cmd)) throw new Error(help);
     if (values.lane && !Object.hasOwn(lanes, values.lane)) throw new Error('Fila inválida. '+help);

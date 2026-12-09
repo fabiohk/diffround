@@ -1,75 +1,265 @@
-const el = id => document.getElementById(id);
-const options = (target, values) => {
-  [...new Set(values)].sort().forEach(value => target.add(new Option(value, value)));
+import { identityKey, demoRaw, normalizeSnapshot, MAX_SNAPSHOT_BYTES } from './sources.mjs';
+import { demo } from './demo.mjs';
+import { workspaceRows, inboxSection, inboxGroup, nextInboxChange, releaseChecklist, agentBrief } from './workspace.mjs';
+import { exportContext } from './context.mjs';
+
+const uiId=id=>document.getElementById(id);
+const uiEsc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+const uiMarks={
+  search:'<circle cx="9.5" cy="9.5" r="4.5"/><path d="m13 13 4 4"/>',
+  refresh:'<path d="M16.5 8a6 6 0 1 0 .1 4.2M17 4v4.8h-4.8"/>',
+  filter:'<path d="M3.5 6h13M6 10h8m-5 4h2"/>',
+  inbox:'<path d="M3 11 5 5h10l2 6v4.5h-14zm0 0h5l1 2h2l1-2h5"/>',
+  watch:'<circle cx="10" cy="10" r="6.5"/><path d="M10 6v4l2.5 1.5"/>',
+  archive:'<path d="M4.5 8v8h11V8M3.5 4.5h13v3.5h-13zM8 11h4"/>',
+  box:'<path d="M3.5 6 10 3l6.5 3v8L10 17l-6.5-3zm0 0L10 9l6.5-3M10 9v8"/>',
+  layers:'<path d="m3 7 7-4 7 4-7 4zm0 3 7 4 7-4m-14 3 7 4 7-4"/>',
+  close:'<path d="m5.5 5.5 9 9m0-9-9 9"/>',
+  code:'<path d="m7.5 6-4 4 4 4m5-8 4 4-4 4"/>',
 };
-const labels = {passed:'CI passou',pending:'CI em andamento',failed:'CI falhou'};
-const visible = ['first','again','author'];
-let selected = 'all';
-let activeSnapshot = demoSnapshot(demo);
-function create(tag, className, value) {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = value;
-  return node;
+const uiIcon=k=>'<span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">'+(uiMarks[k]||'')+'</svg></span>';
+document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=uiIcon(el.dataset.icon));
+const uiViews={
+  now:{name:'Agora',title:'O que pede revisão',description:'Comece pelo que voltou ou por um PR que ainda precisa do seu olhar.',icon:'inbox'},
+  watch:{name:'Acompanhando',title:'Em acompanhamento',description:'Suas revisões em andamento e mudanças que estão com outra pessoa.',icon:'watch'},
+  archive:{name:'Fora da fila',title:'Fora da fila',description:'Aprovações, itens ocultos e mudanças que não pedem ação sua.',icon:'archive'}
+};
+const uiGroups={
+  now:[['returning','Voltaram pra você'],['first','Ainda pra revisar']],
+  watch:[['owned','Você assumiu'],['waiting','Na vez do autor'],['authored','Seus PRs'],['release','Releases abertas'],['reviewing','Outras em revisão']],
+  archive:[['approved','Você aprovou'],['hidden','Ocultos por você'],['outside','Sem ação sua']]
+};
+const uiMedium=()=>matchMedia('(max-width: 860px)').matches;
+const uiStore='reviewbaton-inbox-v2';
+const uiEmptyMarks=()=>Object.create(null);
+function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'?x:{};}catch{return {};}}
+let uiSaved=uiRead(),uiRound=uiSaved.round===1?1:0,uiLocal=Object.assign(uiEmptyMarks(),uiSaved.local||{});
+let uiData,uiRaw,uiDemo=true,uiView='now',uiFocus='',uiTimer,uiPopup=null,uiTrigger=null,uiRows=[];
+const uiProvider=p=>({github:'GitHub',gitlab:'GitLab',bitbucket:'Bitbucket'})[p]||p;
+function uiSeed(){
+  uiRaw=demoRaw(demo);
+  if(uiRound){uiRaw.asOf='2026-12-08T16:00:00Z';uiRaw.prs=uiRaw.prs.map(p=>p.repo==='atlas/infra'&&p.number===16?
+    {...p,head:'b',linearCommits:['a','b'],ci:'passed'}:p);}
+  uiData=normalizeSnapshot(uiRaw,'fictional-offline-demo');
 }
-function render() {
-  const list = getQueue(activeSnapshot, {origin:el('origin').value, repo:el('repo').value, stack:el('stack').value, query:el('search').value});
-  const body = el('lanes');
-  body.replaceChildren();
-  let count=0;
-  for(const key of visible) {
-    if(selected!=='all' && selected!==key) continue;
-    const items = list.filter(p=>p.lane===key);
-    count += items.length;
-    const section = create('section','lane '+key,'');
-    section.append(create('h2','',lanes[key]),create('span','pill count',String(items.length)));
-    const rows = create('ul','rows','');
-    if(!items.length) rows.append(create('li','empty','Nenhuma mudança nesta fila.'));
-    for(const p of items) {
-      const line = create('li','pr','');
-      const main = create('div','main','');
-      main.append(create('h3','',p.title),create('p','why',p.reason),
-        create('span','meta',`${p.repo} #${p.number} · ${p.stack || 'Stack não informada'} · ${p.identity.provider} / ${p.identity.host}`));
-      const badges = create('div','badges','');
-      const age = Math.max(0,Math.floor((Date.parse(activeSnapshot.asOf)-Date.parse(p.readyAt))/86400000));
-      badges.append(create('span','pill',!Number.isFinite(age) ? 'Idade desconhecida' : age === 0 ? 'Hoje' : `${age}d em revisão`),
-        create('span','pill ci '+p.ci,labels[p.ci] ?? 'CI desconhecido'));
-      line.append(main,badges);
-      rows.append(line);
-    }
-    section.append(rows);
-    body.append(section);
-  }
-  el('summary').textContent = `${count} ${count===1?'mudança nesta visão':'mudanças nesta visão'}`;
+function uiSave(){try{localStorage.setItem(uiStore,JSON.stringify({round:uiRound,local:uiDemo?uiLocal:uiSaved.local}));uiSaved=uiRead();}catch{}}
+function uiToast(message){
+  const n=uiId('toast');n.textContent=message;n.hidden=false;clearTimeout(uiTimer);
+  uiTimer=setTimeout(()=>{n.hidden=true;},4100);
 }
-for (const key of ['repo','stack','search','origin']) el(key).addEventListener('input',render);
-function resetFilters() {
-  for(const [key,label] of [['repo','Todos'],['stack','Todas'],['origin','Todas']]){
-    el(key).replaceChildren(new Option(label,''));
-    el(key).value='';
-    options(el(key),activeSnapshot.prs.map(p=>p[key==='origin'?'instance':key]).filter(Boolean));
+function uiControls(){
+  for(const [id,prompt,prop] of [['repo','Todos','repo'],['origin','Todas','instance']]){
+    const n=uiId(id),v=n.value;n.replaceChildren(new Option(prompt,''));
+    for(const val of [...new Set(uiData.prs.map(p=>p[prop]).filter(Boolean))].sort())n.add(new Option(val,val));
+    n.value=[...n.options].some(o=>o.value===v)?v:'';
   }
-  el('search').value='';
 }
-resetFilters();
-el('snapshot').addEventListener('change', async () => {
-  const pick=el('snapshot').files?.[0];
-  if (!pick) return;
-  try {
-    if (pick.size > MAX_SNAPSHOT_BYTES) throw new Error('O limite é 5 MiB.');
-    activeSnapshot=normalizeSnapshot(JSON.parse(await pick.text()));
-    resetFilters();
-    el('snapshot-status').textContent='Snapshot importado localmente. Nenhum dado foi enviado.';
-    render();
-  } catch (err) {
-    el('snapshot-status').textContent='Não foi possível importar: '+err.message;
-  } finally {
-    el('snapshot').value='';
+function uiClear(){
+  for(const id of ['search','repo','origin'])uiId(id).value='';
+  uiId('sort').value='priority';
+}
+const uiFew=n=>new Intl.NumberFormat('pt-BR').format(n);
+const uiAge=p=>p.age==null?'':!p.age?'hoje':p.age+'d';
+const uiCI=p=>({passed:'Passou',pending:'Rodando',failed:'Falhou',unknown:'Não informado'})[p.ci];
+const uiCommitCount=p=>p.lane==='again'?exportContext(uiData,p).commitsAfterReview?.length??0:0;
+const uiAction=(act,label,kind='quiet',icon='')=>'<button type="button" class="'+kind+'" data-action="'+act+'">'+(icon?uiIcon(icon):'')+label+'</button>';
+function uiEntry(p){
+  const delta=uiCommitCount(p), repoNick=p.repo.split('/').at(-1)?.slice(0,2).toUpperCase();
+  return '<div class="entry"><button type="button" data-key="'+uiEsc(p.key)+'"'+(p.key===uiFocus?' aria-current="true"':'')+'>'+
+    '<span class="repo-mark" aria-hidden="true">'+uiEsc(repoNick)+'</span><span><span class="entry-title">'+uiEsc(p.title)+'</span>'+
+    '<span class="entry-meta"><b>'+uiEsc(p.repo)+' #'+p.number+'</b><span>'+uiEsc(p.author||'Sem autoria')+'</span>'+
+    '<span>'+uiEsc(uiProvider(p.identity.provider))+'</span></span></span><span class="entry-tail">'+
+    (delta?'<span class="delta" aria-label="'+delta+(delta===1?' commit novo':' commits novos')+'">+'+delta+' '+(delta===1?'commit':'commits')+'</span>':'')+
+    (p.ci==='failed'?'<span class="bad">CI falhou</span>':!delta&&uiAge(p)?'<span>'+uiAge(p)+'</span>':'')+'</span></button></div>';
+}
+function uiWhy(p){
+  if(p.hidden)return 'Você ocultou este PR. Restaure para que ele volte à fila correspondente.';
+  if(p.taken)return 'Você marcou este PR como em andamento neste navegador.';
+  if(p.lane==='again')return uiCommitCount(p)+' '+(uiCommitCount(p)===1?'commit chegou':'commits chegaram')+' depois da sua última revisão.';
+  if(p.approved)return 'Sua aprovação ainda vale para o commit atual no snapshot.';
+  if(p.release)return 'Confira quais mudanças dessa release já tiveram a sua revisão.';
+  if(p.pending&&p.requested&&p.lane!=='first')return 'Seu review foi solicitado na origem.';
+  return p.reason;
+}
+function uiInspect(p){
+  if(!p)return '<p class="empty-inspect">Selecione um PR para ver o próximo passo.</p>';
+  const c=releaseChecklist(p);
+  const size=p.size?('+'+uiFew(p.size.additions)+' / −'+uiFew(p.size.deletions)):'Não informado';
+  const approved=p.approvals===null?'Não informado':String(p.approvals.length)+(p.approvalsRequired===null?'':'/'+p.approvalsRequired);
+  let lane=p.hidden?'OCULTO':p.taken?'EM ANDAMENTO':p.lane==='again'?'VOLTOU PRA VOCÊ':
+    p.lane==='author'?'COM O AUTOR':p.release?'RELEASE':p.own?'SEU PR':p.approved?'APROVADO':p.pending?'PARA REVISAR':'CONTEXTO';
+  return '<div data-current="'+uiEsc(p.key)+'"><header class="inspector-top"><div class="eyebrow">'+lane+'</div>'+
+    '<h2>'+uiEsc(p.title)+'</h2><p>'+uiEsc(p.repo)+' #'+p.number+' · '+uiEsc(uiProvider(p.identity.provider))+' · '+uiEsc(p.author||'Sem autoria')+
+    (p.base?' · base '+uiEsc(p.base):'')+'</p></header><div class="inspect-body"><div class="inspect-block">'+
+    '<h3>Por que este PR aparece aqui?</h3><p>'+uiEsc(uiWhy(p))+'</p>'+
+    '<dl class="facts"><div><dt>CI</dt><dd class="'+(p.ci==='failed'?'bad':p.ci==='passed'?'ok':'')+'">'+uiCI(p)+'</dd></div>'+
+    '<div><dt>Aprovações</dt><dd>'+approved+'</dd></div><div><dt>Linhas</dt><dd>'+size+'</dd></div></dl></div>'+
+    (c?'<div class="inspect-block"><h3>Cobertura da release</h3><p>'+c.covered.length+' de '+c.total+' mudanças já aprovadas por você</p>'+
+      (c.warnings.length?'<div class="note"><b>Pontos para checar</b><ul>'+c.warnings.map(x=>'<li>'+uiEsc(x)+'</li>').join('')+'</ul></div>':'')+'</div>':'')+
+    '<div class="inspect-block"><h3>Próximo passo</h3><div class="inspect-actions">'+
+    (p.hidden?uiAction('hide','Restaurar na mesa','primary'):
+      (p.taken?uiAction('take','Devolver à fila','secondary'):p.pending?uiAction('take','Iniciar revisão','primary'):'')+
+      uiAction('packet','Contexto pro agente',p.pending?'secondary':'primary','code'))+
+    '</div><div class="inspect-actions">'+
+    (p.webUrl?'<a href="'+uiEsc(p.webUrl)+'" target="_blank" rel="noopener noreferrer">Abrir na origem</a>':'')+
+    (!p.hidden?uiAction('hide','Ocultar da mesa','quiet'):'')+'</div>'+
+    (p.pending||p.taken?'<p class="caption">Iniciar ou devolver muda só a sua fila neste navegador.</p>':'')+'</div></div></div>';
+}
+function uiRender() {
+  uiRows=workspaceRows(uiData,{repo:uiId('repo').value,origin:uiId('origin').value,
+    query:uiId('search').value,sort:uiId('sort').value,local:uiLocal});
+  const visible=uiRows.filter(p=>inboxSection(p)===uiView);
+  if(!visible.some(p=>p.key===uiFocus))uiFocus=visible[0]?.key||'';
+  uiId('mode').textContent=uiDemo?'Demo com dados fictícios':'Snapshot local';
+  uiId('source-note').textContent=uiDemo?'Sem conexão com repositórios':'Arquivo mantido nesta aba';
+  uiId('scope').textContent=uiDemo?'Dados fictícios':'Snapshot local';
+  uiId('refresh-label').textContent=uiDemo?'Simular novo commit':'Abrir novo snapshot';
+  uiId('nav').innerHTML=Object.entries(uiViews).map(([k,v])=>'<button type="button" class="nav-item" data-view="'+k+'"'+
+    (k===uiView?' aria-current="page"':'')+'>'+uiIcon(v.icon)+'<span class="label">'+v.name+'</span><span class="counter">'+uiRows.filter(p=>inboxSection(p)===k).length+'</span></button>').join('');
+  const v=uiViews[uiView];
+  uiId('queue-heading').textContent=v.title;uiId('queue-description').textContent=v.description;
+  uiId('next').hidden=uiView!=='now'||!visible.length;
+  uiId('queue-count').textContent=visible.length===1?'1 mudança':visible.length+' mudanças';
+  const more=[uiId('repo').value,uiId('origin').value,uiId('sort').value!=='priority'].filter(Boolean).length;
+  uiId('filters').innerHTML=uiIcon('filter')+'Filtros'+(more?' ('+more+')':'');
+  uiId('feed').innerHTML=visible.length?uiGroups[uiView].map(([tag,label])=>{
+    const list=visible.filter(p=>inboxGroup(p,uiView)===tag);
+    return list.length?'<section class="group" aria-label="'+label+'"><h2>'+label+' <span>'+list.length+'</span></h2><div class="group-list">'+list.map(uiEntry).join('')+'</div></section>':'';
+  }).join(''):'<p class="empty">Nada nesta visão.'+
+    (uiId('repo').value||uiId('origin').value||uiId('search').value?'<br>'+uiAction('clear','Limpar busca e filtros'):'')+'</p>';
+  uiId('inspector').classList.add('wide-context');
+  uiId('inspector').innerHTML=uiInspect(visible.find(p=>p.key===uiFocus));
+}
+function uiHeader(title){return '<div class="sheet-head"><h2 id="dialog-title">'+title+'</h2><button type="button" class="quiet" data-action="close" aria-label="Fechar">'+uiIcon('close')+'</button></div>';}
+function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
+  const d=uiId('dialog'),s=uiId('sheet');
+  if(!d.open)uiTrigger=trigger;
+  uiPopup={kind,p,intent};
+  if(kind==='architecture'){
+    s.innerHTML=uiHeader('Como funciona')+'<p>A CLI e o dashboard são duas entradas para o mesmo motor. Hoje, o fluxo é local:</p>'+
+      '<ol class="diagram"><li><b>Dados fictícios ou snapshot JSON v1</b><span>No produto, um adaptador de leitura poderá trazer dados de GitHub, GitLab ou Bitbucket. Nenhum está conectado hoje.</span></li>'+
+      '<li><b>Normalização e fila</b><span>O motor identifica cada mudança por origem, host, repositório e ID. Só sinaliza retorno quando há evidência do commit novo.</span></li>'+
+      '<li class="split"><div><b>Dashboard</b><span>Lê o arquivo na aba e mantém ações locais.</span></div><div><b>CLI</b><span>Lê o mesmo arquivo e usa as mesmas regras.</span></div></li>'+
+      '<li><b>Contexto pro agente</b><span>Saem JSON e instrução de leitura. O ReviewBaton não roda o agente nem publica nada.</span></li></ol>'+
+      '<p class="caption">O site serve a interface estática. Não existe banco, backend de análise, sincronização ou API de IA nesta versão.</p>';
+  }else if(kind==='source'){
+    s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiDemo?'Você está vendo a demo. O botão Simular novo commit muda apenas esse cenário fictício.':'Você está usando um snapshot local. Nenhum arquivo é enviado ao site.')+'</p>'+
+      '<p class="caption">O snapshot exportado pode ser usado na CLI. Ele não inclui seu progresso local.</p>'+
+      '<div class="sheet-actions">'+uiAction('import','Abrir snapshot JSON','primary')+uiAction('download','Baixar snapshot para a CLI')+uiAction('reset','Restaurar demo')+'</div>';
+  }else if(kind==='detail'){
+    s.innerHTML='<div class="narrow-detail">'+uiHeader('Detalhes do PR')+uiInspect(p)+'</div>';
+  }else {
+    const cmd="review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'"+(uiDemo&&!uiRound?'':" --input snapshot.json");
+    const json=JSON.stringify(exportContext(uiData,p),null,2);
+    s.innerHTML=uiHeader('Contexto pro agente')+'<p>'+uiEsc(p.title)+'</p>'+
+      '<div class="sheet-actions"><button type="button" data-action="mode-review" class="'+(intent==='review'?'primary':'quiet')+'" aria-pressed="'+(intent==='review')+'">Revisar</button>'+
+      '<button type="button" data-action="mode-explain" class="'+(intent==='explain'?'primary':'quiet')+'" aria-pressed="'+(intent==='explain')+'">Entender a mudança</button></div>'+
+      '<textarea id="instruction" readonly aria-label="Instrução para o agente">'+uiEsc(agentBrief(p,intent))+'</textarea>'+
+      '<details><summary>Comando CLI</summary><pre>'+uiEsc(cmd)+'</pre>'+uiAction('copy-cli','Copiar comando')+'</details>'+
+      '<details><summary>Contexto JSON</summary><pre>'+uiEsc(json)+'</pre>'+uiAction('copy-json','Copiar JSON')+'</details>'+
+      '<div class="sheet-actions">'+uiAction('copy-brief','Copiar instrução','primary')+'</div><p class="caption mini">Só copia texto. Nenhum agente é executado.</p><p class="caption" id="clipboard-state" role="status"></p>';
   }
+  if(!d.open)d.showModal();
+}
+function uiSelect(p,trigger){
+  uiFocus=p.key;uiRender();
+  const row=[...uiId('feed').querySelectorAll('[data-key]')].find(b=>b.dataset.key===p.key);
+  if(uiMedium())uiDialog('detail',p,row??trigger);
+  else row?.focus();
+}
+async function uiCopy(v){
+  const status=uiId('clipboard-state');if(!status)return;
+  try{await navigator.clipboard.writeText(v);status.textContent='Copiado. Nenhum agente foi executado.';}
+  catch{
+    const field=uiId('instruction');field.value=v;field.focus();field.select();
+    let ok=false;try{ok=document.execCommand('copy');}catch{}
+    status.textContent=ok?'Copiado. Nenhum agente foi executado.':'Não copiou automaticamente. O texto está selecionado para copiar.';
+  }
+}
+function uiApply(action,p){
+  if(!p)return;
+  if(action==='packet'){if(p.hidden)return;uiDialog('packet',p);return;}
+  if(action!=='take'&&action!=='hide')return;
+  const prop=action==='take'?'taken':'hidden',next=!p[prop];
+  if(action==='take'&&!p.taken&&!p.pending)return;
+  uiLocal[p.key]={...uiLocal[p.key],[prop]:next};
+  uiSave();
+  const updated=workspaceRows(uiData,{local:uiLocal}).find(r=>r.key===p.key);
+  if(updated){uiView=inboxSection(updated);uiFocus=updated.key;}
+  if(uiId('dialog').open)uiId('dialog').close();
+  uiRender();
+  uiId('queue-heading').focus();
+  uiToast(action==='take'?(next?'Revisão iniciada. Está em Acompanhando.':'PR devolvido à fila correspondente.'):(next?'PR guardado em Fora da fila.':'PR restaurado na mesa.'));
+}
+uiId('next').addEventListener('click',()=>{
+  const p=nextInboxChange(uiRows);if(!p||uiView!=='now')return;
+  uiApply('take',p);
+  const row=uiRows.find(candidate=>candidate.key===p.key);
+  if(row&&uiMedium())uiSelect(row,uiId('queue-heading'));
 });
-el('tabs').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
-  selected = button.dataset.lane;
-  el('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===button));
-  render();
-}));
-render();
+uiId('nav').addEventListener('click',e=>{
+  const b=e.target.closest('[data-view]');if(!b)return;uiView=b.dataset.view;uiFocus='';uiRender();uiId('queue-heading').focus();
+});
+uiId('feed').addEventListener('click',e=>{
+  if(e.target.closest('[data-action=clear]')){uiClear();uiRender();uiId('search').focus();return;}
+  const b=e.target.closest('[data-key]'),p=uiRows.find(row=>row.key===b?.dataset.key);if(p)uiSelect(p,b);
+});
+uiId('inspector').addEventListener('click',e=>{
+  const a=e.target.closest('[data-action]');if(a)uiApply(a.dataset.action,uiRows.find(p=>p.key===uiFocus));
+});
+uiId('filters').addEventListener('click',()=>{
+  const panel=uiId('filter-panel');panel.hidden=!panel.hidden;uiId('filters').setAttribute('aria-expanded',String(!panel.hidden));
+});
+for(const id of ['repo','origin','sort','search'])uiId(id).addEventListener(id==='search'?'input':'change',uiRender);
+uiId('architecture').addEventListener('click',()=>uiDialog('architecture'));
+uiId('source').addEventListener('click',()=>uiDialog('source'));
+uiId('refresh').addEventListener('click',()=>{
+  if(!uiDemo){uiId('snapshot').click();return;}
+  if(uiRound){uiToast('O cenário já recebeu o commit novo. Você pode restaurar a demo em Fonte de dados.');return;}
+  uiRound=1;uiSeed();uiSave();uiClear();uiView='now';uiFocus='';
+  uiRender();uiToast('atlas/infra #16 voltou pra sua fila com um commit novo.');
+});
+uiId('dialog').addEventListener('close',()=>{
+  if(uiId('dialog').open)return;
+  uiPopup=null;
+  if(uiTrigger?.isConnected)uiTrigger.focus();else uiId('queue-heading').focus();
+});
+uiId('sheet').addEventListener('click',async e=>{
+  const a=e.target.closest('[data-action]')?.dataset.action;
+  if(!a||!uiPopup)return;
+  const {p,intent}=uiPopup;
+  if(a==='close'){uiId('dialog').close();return;}
+  if(a==='reset'){
+    uiDemo=true;uiRound=0;uiLocal=uiEmptyMarks();uiSeed();uiSave();uiView='now';uiFocus='';
+    uiClear();uiControls();uiRender();uiId('dialog').close();uiToast('Demo restaurada.');return;
+  }
+  if(a==='import'){uiId('dialog').close();uiId('snapshot').click();return;}
+  if(a==='download'){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(uiRaw,null,2)],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download='snapshot.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return;
+  }
+  if(a==='mode-review'||a==='mode-explain'){
+    uiDialog('packet',p,uiTrigger,a==='mode-review'?'review':'explain');
+    uiId('sheet').querySelector('[aria-pressed=true]')?.focus();return;
+  }
+  if(a==='copy-json')return uiCopy(JSON.stringify(exportContext(uiData,p),null,2));
+  if(a==='copy-brief')return uiCopy(agentBrief(p,intent));
+  if(a==='copy-cli')return uiCopy("review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'"+(uiDemo&&!uiRound?'':" --input snapshot.json"));
+  uiApply(a,p);
+});
+uiId('snapshot').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+    if(file.size>MAX_SNAPSHOT_BYTES)throw new Error();
+    const raw=JSON.parse(await file.text()), normalized=normalizeSnapshot(raw);
+    if(uiDemo||normalized.viewer!==uiData.viewer)uiLocal=uiEmptyMarks();
+    else{
+      const existing=new Map(uiData.prs.map(p=>[identityKey(p.identity),p.viewer]));
+      const allowed=new Set(normalized.prs.filter(p=>existing.get(identityKey(p.identity))===p.viewer).map(p=>identityKey(p.identity)));
+      for(const key of Object.keys(uiLocal))if(!allowed.has(key))delete uiLocal[key];
+    }
+    uiRaw=raw;uiData=normalized;uiDemo=false;uiView='now';uiFocus='';
+    uiClear();uiControls();uiRender();uiToast('Snapshot aberto localmente.');
+  }catch{uiToast('Não foi possível abrir. Use um snapshot v1 de até 5 MiB.');}
+});
+uiSeed();uiControls();uiRender();

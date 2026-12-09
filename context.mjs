@@ -19,6 +19,7 @@ export function exportContext(data, pr) {
       stack:pr.stack, state:pr.state, draft:pr.draft, head:pr.head, ci:pr.ci},
     queue: {state:pr.lane, label:lanes[pr.lane], explanation:pr.reason},
     latestUserReview: last ? {state:last.state, commit:last.commit, submittedAt:last.at} : null,
+    release: pr.release ?? null,
     commitsAfterReview: newCommits
   };
 }

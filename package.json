@@ -1,6 +1,6 @@
 {
   "name": "review-baton",
-  "version": "0.3.0",
+  "version": "0.6.0",
   "description": "Local, provider-neutral code review inbox and CLI",
   "type": "module",
   "engines": {
@@ -18,6 +18,9 @@
     "engine.mjs",
     "template.html",
     "test.mjs",
+    "style.css",
+    "workspace.mjs",
+    "ARCHITECTURE.md",
     "context.mjs",
     "sources.mjs",
     "providers-example.json"
