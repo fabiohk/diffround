@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "viewer": "demo-gh",
+  "asOf": "2026-12-08T12:00:00Z",
+  "viewers": {
+    "gitlab@forge.example.invalid": "demo-gl"
+  },
+  "prs": [
+    {
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "83"
+      },
+      "number": 83,
+      "title": "Reprocessar eventos fictícios",
+      "stack": "TypeScript",
+      "author": "sam",
+      "state": "OPEN",
+      "draft": false,
+      "readyAt": "2026-12-04T12:00:00Z",
+      "head": "c",
+      "linearCommits": [
+        "a",
+        "b",
+        "c"
+      ],
+      "reviewsComplete": true,
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      },
+      "reviews": [
+        {
+          "by": "demo-gh",
+          "actorType": "human",
+          "state": "COMMENTED",
+          "at": "2026-12-06T18:30:00Z",
+          "commit": "a"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "provider": "gitlab",
+        "host": "forge.example.invalid",
+        "project": "atlas/api",
+        "id": "83"
+      },
+      "number": 83,
+      "title": "Reprocessar eventos fictícios",
+      "stack": "TypeScript",
+      "author": "sam",
+      "state": "OPEN",
+      "draft": false,
+      "readyAt": "2026-12-04T12:00:00Z",
+      "head": "c",
+      "linearCommits": [
+        "a",
+        "b",
+        "c"
+      ],
+      "reviewsComplete": true,
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      },
+      "reviews": [
+        {
+          "by": "demo-gl",
+          "actorType": "human",
+          "state": "COMMENTED",
+          "at": "2026-12-06T18:30:00Z",
+          "commit": "a"
+        }
+      ]
+    },
+    {
+      "identity": {
+        "provider": "custom",
+        "host": "git.example.invalid",
+        "project": "atlas/api",
+        "id": "84"
+      },
+      "number": 84,
+      "title": "Reprocessar eventos fictícios",
+      "stack": "TypeScript",
+      "author": "sam",
+      "state": "OPEN",
+      "draft": false,
+      "readyAt": "2026-12-04T12:00:00Z",
+      "head": "c",
+      "linearCommits": [
+        "a",
+        "b",
+        "c"
+      ],
+      "reviewsComplete": true,
+      "capabilities": {
+        "reviews": false,
+        "commitAncestry": true
+      },
+      "reviews": [
+        {
+          "by": "demo-gh",
+          "actorType": "human",
+          "state": "COMMENTED",
+          "at": "2026-12-06T18:30:00Z",
+          "commit": "a"
+        }
+      ]
+    }
+  ]
+}
