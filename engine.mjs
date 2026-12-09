@@ -1,0 +1,49 @@
+export const lanes = {
+  first: 'Sem primeira revisão',
+  again: 'Voltou pra mim',
+  author: 'Esperando o autor',
+  other: 'Fora da fila'
+};
+
+const submitted = new Set(['APPROVED', 'COMMENTED', 'CHANGES_REQUESTED']);
+const actor = x => String(x ?? '').trim().toLowerCase();
+const stamp = x => Number.isFinite(Date.parse(x)) ? Date.parse(x) : 0;
+
+const humanReviews = pr => (pr.reviews ?? []).filter(r => r.actorType === 'human' && actor(r.by) &&
+  actor(r.by) !== actor(pr.author) && submitted.has(r.state));
+export const latestReview = (pr,viewer) => humanReviews(pr)
+  .filter(r => actor(r.by) === actor(viewer)).sort((a,b) => stamp(b.at)-stamp(a.at))[0];
+
+export function classify(pr, viewer) {
+  const result = (lane, reason) => ({...pr, lane, reason});
+  if (pr.draft == null || !actor(pr.author)) return result('other', 'Autoria ou estado de rascunho não confirmado.');
+  if (pr.draft) return result('other', 'Rascunho: ainda não foi enviado para revisão.');
+  if (pr.state !== 'OPEN') return result('other', 'O PR não está aberto.');
+  if (actor(pr.author) === actor(viewer)) return result('other', 'Você é a pessoa autora.');
+  if (pr.reviewsComplete !== true) return result('other', 'Histórico de revisões incompleto.');
+  const human = humanReviews(pr);
+  const last = latestReview(pr,viewer);
+  if (last) {
+    const chain = pr.linearCommits ?? [];
+    const reviewIndex = chain.indexOf(last.commit);
+    const headIndex = chain.indexOf(pr.head);
+    if (!last.commit || !pr.head || last.commit !== pr.head && (reviewIndex < 0 || headIndex <= reviewIndex)) {
+      return result('other', 'Não foi possível confirmar o que mudou desde sua revisão.');
+    }
+    if (last.commit !== pr.head) return result('again', 'Há commits novos desde a sua última revisão.');
+    if (last.state === 'CHANGES_REQUESTED') return result('author', 'Você pediu mudanças e não há commits novos.');
+    return result('other', 'Você já revisou o commit atual.');
+  }
+  if (!human.length) return result('first', 'Ainda não houve revisão humana nesta mudança.');
+  return result('other', 'Já houve revisão humana de outra pessoa.');
+}
+
+export function getQueue(data, {repo='', stack='', lane='', query='', origin=''}={}) {
+  if (!actor(data.viewer)) throw new Error('A pessoa revisora precisa ser definida.');
+  const needle = query.trim().toLowerCase();
+  return data.prs.map(pr => classify(pr, pr.viewer ?? data.viewer)).filter(pr =>
+    (!origin || pr.instance === origin) && (!repo || pr.repo === repo) && (!stack || pr.stack === stack) &&
+    (!lane || pr.lane === lane) &&
+    (!needle || `${pr.repo} #${pr.number} ${pr.title} ${pr.stack} ${pr.author}`.toLowerCase().includes(needle))
+  ).sort((a,b) => (stamp(a.readyAt) || Infinity) - (stamp(b.readyAt) || Infinity) || a.repo.localeCompare(b.repo) || a.number - b.number || (a.instance ?? '').localeCompare(b.instance ?? ''));
+}

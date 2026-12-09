@@ -1,0 +1,200 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pull Desk · Inbox de revisão</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fbf8ef;color:#29281d;font:16px/1.45 system-ui,sans-serif}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}header{background:#20291d;color:#f9f5e6;border-bottom:4px solid #e2c65e}header>div,main{max-width:1000px;margin:auto;padding:0 26px}header>div{display:flex;justify-content:space-between;align-items:center;min-height:56px;gap:15px}.brand{font-weight:850;letter-spacing:-.04em;font-size:23px}.flag,.eyebrow{font:700 12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}.flag{padding:4px 8px;border:1px solid #829077;color:#e8eddb}.intro{padding:34px 0 24px}.eyebrow{color:#4e6443}.intro h1{font-size:clamp(33px,6vw,62px);letter-spacing:-.075em;line-height:.98;margin:10px 0}.intro p{margin:11px 0 0;color:#555348}.controls{display:grid;grid-template-columns:2fr 1fr 1fr 1.4fr;gap:12px;padding:15px 0}.controls label{font-weight:700;font-size:13px}.controls input,.controls select{display:block;width:100%;height:42px;margin-top:4px;background:#fffdf7;border:1px solid #77776a;border-radius:5px;padding:6px 10px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{border:1px solid #77776a;padding:6px 12px;background:transparent;border-radius:3px}.tabs button[aria-pressed=true]{background:#324b2e;color:white;border-color:#324b2e}.tabs button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8a5c00;outline-offset:2px}#summary{font-size:14px;color:#555348}.lane{background:#fffdf7;border:1px solid #b4aea0;border-top:4px solid #5b754d;border-radius:6px;padding:14px 16px 0;margin:12px 0 16px}.lane.first{border-top-color:#967410}.lane.author{border-top-color:#626c77}.lane h2{display:inline;font-size:20px;letter-spacing:-.035em}.pill{display:inline-block;border-radius:3px;padding:3px 6px;font:650 12px/1.2 ui-monospace,monospace;background:#eeeade;color:#423d32;white-space:nowrap}.count{margin-left:8px}.rows{list-style:none;padding:0;margin:10px 0 0}.pr{border-top:1px solid #dedacc;display:flex;justify-content:space-between;gap:12px;padding:12px 0}.pr h3{margin:0;font-size:16px}.why{margin:3px 0;font-size:14px;color:#3f5140}.meta{font:13px ui-monospace,monospace;color:#555348}.badges{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;gap:5px}.ci.failed{background:#f8dfd7;color:#83281b}.ci.passed{background:#e1edd9;color:#2b4a24}.ci.pending{background:#f2e5b2;color:#664a08}.empty{color:#555348;padding:9px 0 13px;border-top:1px solid #dedacc}footer{padding:10px 0 20px;color:#555348;font-size:13px}@media(max-width:600px){header>div,main{padding:0 14px}.controls{grid-template-columns:1fr 1fr}.controls label:first-child{grid-column:1/-1}.pr{flex-direction:column;gap:7px}.badges{justify-content:flex-start}.intro{padding-top:23px}}
+.importer label{display:block;font-weight:700}.importer input{max-width:100%}.importer p{margin:4px 0;font-size:13px;color:#555348}</style></head>
+<body><header><div><span class="brand">Pull Desk</span><span class="flag">Demo offline</span></div></header>
+<main><div class="intro"><div class="eyebrow">Mesa de revisão / GitHub</div><h1>O que precisa de você?</h1><p>Uma fila de pull requests com o motivo de cada próxima ação.</p></div>
+<div class="importer"><label for="snapshot">Importar snapshot local (JSON)</label> <input id="snapshot" type="file" accept=".json,application/json"><p id="snapshot-status" role="status">Mostrando dados fictícios.</p></div><div class="controls"><label>Buscar mudança<input id="search" type="search" placeholder="Título, número ou autor"></label><label>Repositório<select id="repo"><option value="">Todos</option></select></label><label>Stack<select id="stack"><option value="">Todas</option></select></label><label>Origem<select id="origin"><option value="">Todas</option></select></label></div>
+<div class="tabs" id="tabs" role="group" aria-label="Filtrar fila"><button type="button" data-lane="all" aria-pressed="true">Todas</button><button type="button" data-lane="first" aria-pressed="false">Primeira revisão</button><button type="button" data-lane="again" aria-pressed="false">Voltou pra mim</button><button type="button" data-lane="author" aria-pressed="false">Esperando o autor</button></div>
+<p id="summary" aria-live="polite"></p><div id="lanes"></div><noscript>Ative JavaScript para usar os filtros da demonstração.</noscript>
+<footer>Dados e repositórios fictícios. A demo não acessa nem altera o GitHub.</footer></main>
+<script>const lanes = {
+  first: 'Sem primeira revisão',
+  again: 'Voltou pra mim',
+  author: 'Esperando o autor',
+  other: 'Fora da fila'
+};
+
+const submitted = new Set(['APPROVED', 'COMMENTED', 'CHANGES_REQUESTED']);
+const actor = x => String(x ?? '').trim().toLowerCase();
+const stamp = x => Number.isFinite(Date.parse(x)) ? Date.parse(x) : 0;
+
+const humanReviews = pr => (pr.reviews ?? []).filter(r => r.actorType === 'human' && actor(r.by) &&
+  actor(r.by) !== actor(pr.author) && submitted.has(r.state));
+const latestReview = (pr,viewer) => humanReviews(pr)
+  .filter(r => actor(r.by) === actor(viewer)).sort((a,b) => stamp(b.at)-stamp(a.at))[0];
+
+function classify(pr, viewer) {
+  const result = (lane, reason) => ({...pr, lane, reason});
+  if (pr.draft == null || !actor(pr.author)) return result('other', 'Autoria ou estado de rascunho não confirmado.');
+  if (pr.draft) return result('other', 'Rascunho: ainda não foi enviado para revisão.');
+  if (pr.state !== 'OPEN') return result('other', 'O PR não está aberto.');
+  if (actor(pr.author) === actor(viewer)) return result('other', 'Você é a pessoa autora.');
+  if (pr.reviewsComplete !== true) return result('other', 'Histórico de revisões incompleto.');
+  const human = humanReviews(pr);
+  const last = latestReview(pr,viewer);
+  if (last) {
+    const chain = pr.linearCommits ?? [];
+    const reviewIndex = chain.indexOf(last.commit);
+    const headIndex = chain.indexOf(pr.head);
+    if (!last.commit || !pr.head || last.commit !== pr.head && (reviewIndex < 0 || headIndex <= reviewIndex)) {
+      return result('other', 'Não foi possível confirmar o que mudou desde sua revisão.');
+    }
+    if (last.commit !== pr.head) return result('again', 'Há commits novos desde a sua última revisão.');
+    if (last.state === 'CHANGES_REQUESTED') return result('author', 'Você pediu mudanças e não há commits novos.');
+    return result('other', 'Você já revisou o commit atual.');
+  }
+  if (!human.length) return result('first', 'Ainda não houve revisão humana nesta mudança.');
+  return result('other', 'Já houve revisão humana de outra pessoa.');
+}
+
+function getQueue(data, {repo='', stack='', lane='', query='', origin=''}={}) {
+  if (!actor(data.viewer)) throw new Error('A pessoa revisora precisa ser definida.');
+  const needle = query.trim().toLowerCase();
+  return data.prs.map(pr => classify(pr, pr.viewer ?? data.viewer)).filter(pr =>
+    (!origin || pr.instance === origin) && (!repo || pr.repo === repo) && (!stack || pr.stack === stack) &&
+    (!lane || pr.lane === lane) &&
+    (!needle || `${pr.repo} #${pr.number} ${pr.title} ${pr.stack} ${pr.author}`.toLowerCase().includes(needle))
+  ).sort((a,b) => (stamp(a.readyAt) || Infinity) - (stamp(b.readyAt) || Infinity) || a.repo.localeCompare(b.repo) || a.number - b.number || (a.instance ?? '').localeCompare(b.instance ?? ''));
+}
+
+const srcSlug = /^[a-z][a-z0-9-]*$/;
+const srcHost = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?$/i;
+const srcProject = /^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+$/i;
+const srcId = /^[a-z0-9_-]+$/i;
+const srcTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const srcStates = new Set(['APPROVED','CHANGES_REQUESTED','COMMENTED','PENDING','DISMISSED']);
+const srcText = value => typeof value === 'string' ? value : '';
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
+const identityKey = id => id.provider+'@'+id.host+'/'+id.project+'#'+id.id;
+const srcInstance = id => id.provider+'@'+id.host;
+
+function normalizeSnapshot(raw, source='local-json') {
+  if (raw?.schemaVersion !== 1 || !srcText(raw.viewer).trim() || !srcTime(raw.asOf) ||
+      !Array.isArray(raw.prs) || raw.prs.length > 10000) throw new Error('Snapshot v1 inválido.');
+  const seen = new Set();
+  const prs = raw.prs.map((p,i) => {
+    const id=p?.identity;
+    const invalid = () => new Error('Identidade ou registro inválido na mudança '+(i+1)+'.');
+    if (!id || !srcSlug.test(srcText(id.provider)) || !srcHost.test(srcText(id.host)) ||
+        !srcProject.test(srcText(id.project)) || !srcId.test(srcText(id.id)) ||
+        !Number.isSafeInteger(p.number) || p.number < 1 || !srcText(p.title).trim()) throw invalid();
+    const identity={provider:id.provider,host:id.host.toLowerCase(),project:id.project,id:id.id};
+    const key=identityKey(identity);
+    if (seen.has(key)) throw new Error('Identidade duplicada na mudança '+(i+1)+'.');
+    seen.add(key);
+    const reviewsComplete=p.capabilities?.reviews === true && p.reviewsComplete === true &&
+      Array.isArray(p.reviews) && p.reviews.every(r=>r && srcText(r.by).trim() &&
+        ['human','bot'].includes(r.actorType) && srcStates.has(r.state) && srcTime(r.at));
+    const reviews=reviewsComplete ? p.reviews.map(r=>({by:r.by,state:r.state,actorType:r.actorType,at:r.at,commit:srcText(r.commit)||null})) : [];
+    const chain=p.linearCommits, head=srcText(p.head), instance=srcInstance(identity);
+    const linearCommits=p.capabilities?.commitAncestry === true && Array.isArray(chain) &&
+      chain.every(c=>srcText(c)) && new Set(chain).size===chain.length && chain.at(-1)===head ? [...chain] : [];
+    const viewer=Object.hasOwn(raw.viewers??{},instance) ? srcText(raw.viewers[instance]).trim() : raw.viewer.trim();
+    if (!viewer) throw invalid();
+    return {identity, instance, viewer, repo:identity.project, number:p.number, title:p.title,
+      stack:srcText(p.stack), author:srcText(p.author), state:['OPEN','CLOSED','MERGED'].includes(p.state)?p.state:'UNKNOWN',
+      draft:typeof p.draft==='boolean'?p.draft:null, readyAt:srcTime(p.readyAt)?p.readyAt:'',
+      ci:['passed','pending','failed'].includes(p.ci)?p.ci:'unknown', head, reviewsComplete, reviews, linearCommits};
+  });
+  return {viewer:raw.viewer.trim(),asOf:raw.asOf,source,prs};
+}
+const demoSnapshot = data => normalizeSnapshot({...data,schemaVersion:1,prs:data.prs.map(p=>({
+  ...p,identity:{provider:'github',host:'github.example.invalid',project:p.repo,id:String(p.number)},
+  capabilities:{reviews:true,commitAncestry:true}
+}))},'fictional-offline-demo');
+
+const pr = (number, repo, stack, title, days, changes={}) => ({
+  number, repo, stack, title, author: 'sami', state: 'OPEN', draft: false, ci: 'passed',
+  readyAt: new Date(Date.UTC(2026, 11, 8-days, 12)).toISOString(),
+  head: 'a', linearCommits: ['a'], reviews: [], reviewsComplete: true, ...changes
+});
+const review = (state, {by='dev-demo', commit='a', actorType='human'}={}) =>
+  ({by, state, commit, actorType, at:'2026-12-06T18:30:00Z'});
+const demo = {viewer:'dev-demo', asOf:'2026-12-08T12:00:00Z', prs:[
+  pr(84, 'atlas/api', 'TypeScript', 'Separar notificações de confirmação', 5, {reviews:[review('APPROVED',{by:'checks',actorType:'bot'})]}),
+  pr(17, 'atlas/infra', 'Terraform', 'Alertas para atraso na fila', 3, {ci:'pending'}),
+  pr(51, 'atlas/web', 'TypeScript', 'Estado vazio para lista de pedidos', 1),
+  pr(83, 'atlas/api', 'TypeScript', 'Reprocessar eventos com idempotência', 4, {head:'c',linearCommits:['a','b','c'],reviews:[review('COMMENTED')]}),
+  pr(49, 'atlas/web', 'TypeScript', 'Incluir etapa de revisão no formulário', 2, {head:'b',linearCommits:['a','b'],reviews:[review('CHANGES_REQUESTED')],ci:'failed'}),
+  pr(16, 'atlas/infra', 'Terraform', 'Reduzir retenção de logs de teste', 6, {reviews:[review('CHANGES_REQUESTED')]}),
+  pr(50, 'atlas/web', 'TypeScript', 'Separar temas por estação', 1, {draft:true}),
+  pr(82, 'atlas/api', 'TypeScript', 'Normalizar eventos recebidos', 4, {reviews:[review('APPROVED',{by:'rui'})]})
+]};
+
+const el = id => document.getElementById(id);
+const options = (target, values) => {
+  [...new Set(values)].sort().forEach(value => target.add(new Option(value, value)));
+};
+const labels = {passed:'CI passou',pending:'CI em andamento',failed:'CI falhou'};
+const visible = ['first','again','author'];
+let selected = 'all';
+let activeSnapshot = demoSnapshot(demo);
+function create(tag, className, value) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = value;
+  return node;
+}
+function render() {
+  const list = getQueue(activeSnapshot, {origin:el('origin').value, repo:el('repo').value, stack:el('stack').value, query:el('search').value});
+  const body = el('lanes');
+  body.replaceChildren();
+  let count=0;
+  for(const key of visible) {
+    if(selected!=='all' && selected!==key) continue;
+    const items = list.filter(p=>p.lane===key);
+    count += items.length;
+    const section = create('section','lane '+key,'');
+    section.append(create('h2','',lanes[key]),create('span','pill count',String(items.length)));
+    const rows = create('ul','rows','');
+    if(!items.length) rows.append(create('li','empty','Nenhuma mudança nesta fila.'));
+    for(const p of items) {
+      const line = create('li','pr','');
+      const main = create('div','main','');
+      main.append(create('h3','',p.title),create('p','why',p.reason),
+        create('span','meta',`${p.repo} #${p.number} · ${p.stack || 'Stack não informada'} · ${p.identity.provider} / ${p.identity.host}`));
+      const badges = create('div','badges','');
+      const age = Math.max(0,Math.floor((Date.parse(activeSnapshot.asOf)-Date.parse(p.readyAt))/86400000));
+      badges.append(create('span','pill',!Number.isFinite(age) ? 'Idade desconhecida' : age === 0 ? 'Hoje' : `${age}d em revisão`),
+        create('span','pill ci '+p.ci,labels[p.ci] ?? 'CI desconhecido'));
+      line.append(main,badges);
+      rows.append(line);
+    }
+    section.append(rows);
+    body.append(section);
+  }
+  el('summary').textContent = `${count} ${count===1?'mudança nesta visão':'mudanças nesta visão'}`;
+}
+for (const key of ['repo','stack','search','origin']) el(key).addEventListener('input',render);
+function resetFilters() {
+  for(const [key,label] of [['repo','Todos'],['stack','Todas'],['origin','Todas']]){
+    el(key).replaceChildren(new Option(label,''));
+    el(key).value='';
+    options(el(key),activeSnapshot.prs.map(p=>p[key==='origin'?'instance':key]).filter(Boolean));
+  }
+  el('search').value='';
+}
+resetFilters();
+el('snapshot').addEventListener('change', async () => {
+  const pick=el('snapshot').files?.[0];
+  if (!pick) return;
+  try {
+    if (pick.size > MAX_SNAPSHOT_BYTES) throw new Error('O limite é 5 MiB.');
+    activeSnapshot=normalizeSnapshot(JSON.parse(await pick.text()));
+    resetFilters();
+    el('snapshot-status').textContent='Snapshot importado localmente. Nenhum dado foi enviado.';
+    render();
+  } catch (err) {
+    el('snapshot-status').textContent='Não foi possível importar: '+err.message;
+  } finally {
+    el('snapshot').value='';
+  }
+});
+el('tabs').querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
+  selected = button.dataset.lane;
+  el('tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===button));
+  render();
+}));
+render();
+</script></body></html>

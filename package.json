@@ -1,0 +1,31 @@
+{
+  "name": "review-baton",
+  "version": "0.3.0",
+  "description": "Local, provider-neutral code review inbox and CLI",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "review-baton": "./cli.mjs"
+  },
+  "files": [
+    "app.js",
+    "build.mjs",
+    "cli.mjs",
+    "demo.html",
+    "demo.mjs",
+    "engine.mjs",
+    "template.html",
+    "test.mjs",
+    "context.mjs",
+    "sources.mjs",
+    "providers-example.json"
+  ],
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT"
+}
