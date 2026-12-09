@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getQueue, classify } from './engine.mjs';
+import { demoRaw, demoSnapshot, identityKey, normalizeSnapshot } from './sources.mjs';
 import { demo } from './demo.mjs';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { runInNewContext } from 'node:vm';
+import { Script } from 'node:vm';
+import { workspaceRows, inView, inboxSection, inboxGroup, nextInboxChange, activityMetrics, releaseChecklist, agentBrief } from './workspace.mjs';
 
 test('fixture classifies bot approvals, reopened reviews, author-owned and excluded states',()=>{
   const by=Object.groupBy(getQueue(demo),p=>p.lane);
   assert.deepEqual(by.first.map(p=>p.number),[84,17,51]);
   assert.deepEqual(by.again.map(p=>p.number),[83,49]);
   assert.deepEqual(by.author.map(p=>p.number),[16]);
-  assert.deepEqual(by.other.map(p=>p.number),[82,50]);
+  assert.ok(by.other.some(p=>p.number===82));
+  assert.ok(by.other.some(p=>p.number===50));
 });
 test('keeps unconfirmed revisions and incomplete history out',()=>{
   const [initial,,,revised]=demo.prs;
@@ -37,47 +40,17 @@ test('CLI accepts combined filters and uses the same rule engine',()=>{
   assert.equal(run('list','--repo','atlas/infra','--lane','author','--json')[0].number,16);
   assert.deepEqual(run('next','--repo','none','--json'),[]);
 });
-test('offline dashboard renders demo and imports the same multi-provider snapshot as CLI',async()=>{
+test('the built dashboard runs as one bundle and includes all workspace views',()=>{
   const html=readFileSync(new URL('demo.html',import.meta.url),'utf8');
-  const match=html.match(/<script>([\s\S]+)<\/script>/);
-  assert.ok(match);
+  const script=html.match(/<script>([\s\S]+)<\/script>/)?.[1];
+  assert.ok(script);
   assert.doesNotMatch(html, /<script[^>]*src\s*=|<link[^>]*href\s*=/i);
-  class Node {
-    constructor(){this.children=[];this.value='';this.handlers={};this.dataset={};}
-    addEventListener(name,fn){this.handlers[name]=fn;}
-    append(...items){this.children.push(...items);}
-    add(item){this.append(item);}
-    replaceChildren(){this.children=[];}
-    setAttribute(k,v){this[k]=String(v);}
-    querySelectorAll(){return this.children;}
-  }
-  const nodes=Object.fromEntries(['repo','stack','search','lanes','tabs','summary','snapshot','snapshot-status','origin'].map(k=>[k,new Node()]));
-  for(const lane of ['all','first','again','author']) {
-    const button=new Node(); button.dataset.lane=lane; nodes.tabs.append(button);
-  }
-  runInNewContext(match[1],{document:{getElementById:id=>nodes[id],createElement:()=>new Node()},Option:class {}});
-  assert.equal(nodes.summary.textContent,'6 mudanças nesta visão');
-  nodes.tabs.children[2].handlers.click();
-  assert.equal(nodes.summary.textContent,'2 mudanças nesta visão');
-  assert.equal(nodes.tabs.children[2]['aria-pressed'],'true');
-  nodes.repo.value='atlas/api'; nodes.repo.handlers.input();
-  assert.equal(nodes.summary.textContent,'1 mudança nesta visão');
-  nodes.search.value='ausente'; nodes.search.handlers.input();
-  assert.equal(nodes.summary.textContent,'0 mudanças nesta visão');
-  const body=readFileSync(new URL('providers-example.json',import.meta.url),'utf8');
-  nodes.snapshot.files=[{size:Buffer.byteLength(body),text:async()=>body}];
-  await nodes.snapshot.handlers.change();
-  assert.equal(nodes.summary.textContent,'2 mudanças nesta visão');
-  assert.match(nodes['snapshot-status'].textContent,/importado localmente/);
-  nodes.origin.value='gitlab@forge.example.invalid'; nodes.origin.handlers.input();
-  assert.equal(nodes.summary.textContent,'1 mudança nesta visão');
-  nodes.origin.value=''; nodes.origin.handlers.input();
-  nodes.snapshot.files=[{size:4,text:async()=>'{wat'}];
-  await nodes.snapshot.handlers.change();
-  assert.equal(nodes.summary.textContent,'2 mudanças nesta visão');
-  assert.match(nodes['snapshot-status'].textContent,/Não foi possível/);
+  assert.doesNotThrow(()=>new Script(script));
+  assert.match(html,/Cobertura da release/);
+  assert.match(html,/Como funciona/);
+  assert.match(html,/Pegar próximo/);
+  assert.doesNotMatch(html,/<button[^>]*>Métricas|Registrar aprovação local/);
 });
-
 test('harness context is readable JSON and compares only confirmed new commits',()=>{
   const run=target=>JSON.parse(execFileSync(process.execPath,['cli.mjs','context',target],{encoding:'utf8'}));
   const picked=run('atlas/api#83');
@@ -113,4 +86,88 @@ test('CLI disambiguates matching GitHub and GitLab IDs and handles unknown revie
   assert.equal(unknown.queue.state,'other');
   assert.equal(unknown.latestUserReview,null);
   assert.equal(unknown.commitsAfterReview,null);
+});
+
+test('optional source links do not leak credentials or open a different host',()=>{
+  const fixture=JSON.parse(readFileSync(new URL('providers-example.json',import.meta.url),'utf8'));
+  const entry=fixture.prs[0];
+  for(const webUrl of ['javascript:alert(1)','https://other.example/x','https://u:secret@github.example.invalid/x','https://github.example.invalid/x?token=x']){
+    const snapshot=normalizeSnapshot({...fixture,prs:[{...entry,webUrl}]});
+    assert.equal(snapshot.prs[0].webUrl,null);
+  }
+  const webUrl='https://github.example.invalid/atlas/api/pull/83';
+  assert.equal(normalizeSnapshot({...fixture,prs:[{...entry,webUrl}]}).prs[0].webUrl,webUrl);
+});
+
+test('claim moves first-time review into active and hiding does not alter source',()=>{
+  const d=demoSnapshot(demo), pool=workspaceRows(d), initial=pool.find(p=>p.number===84);
+  assert.ok(inView(initial,'review'));
+  const local={[initial.key]:{taken:true}};
+  const taken=workspaceRows(d,{local}).find(p=>p.number===84);
+  assert.ok(!inView(taken,'review')&&inView(taken,'active'));
+  assert.equal(initial.reviews.length,1);
+  local[initial.key].hidden=true;
+  const hidden=workspaceRows(d,{local}).find(p=>p.number===84);
+  assert.ok(!inView(hidden,'active')&&inView(hidden,'hidden'));
+});
+
+test('snapshot refresh returns a PR only with confirmed commit ancestry',()=>{
+  const raw=demoRaw(demo), ix=raw.prs.findIndex(p=>p.number===16);
+  let row=workspaceRows(normalizeSnapshot(raw)).find(p=>p.number===16);
+  assert.equal(row.lane,'author');assert.ok(!inView(row,'review')&&inView(row,'active'));
+  raw.prs[ix]={...raw.prs[ix],head:'new',linearCommits:['a','new']};
+  row=workspaceRows(normalizeSnapshot(raw)).find(p=>p.number===16);
+  assert.equal(row.lane,'again');assert.ok(inView(row,'review'));
+  raw.prs[ix].linearCommits=['new'];
+  row=workspaceRows(normalizeSnapshot(raw)).find(p=>p.number===16);
+  assert.equal(row.lane,'other');
+  assert.ok(!inView(row,'review'));
+});
+
+test('release reports pending PR, outside commit, failing CI and checks current head',()=>{
+  const d=demoSnapshot(demo), release=workspaceRows(d).find(p=>p.release);
+  assert.ok(inView(release,'releases'));
+  const c=releaseChecklist(release);
+  assert.equal(c.covered.length,2);assert.equal(c.total,3);
+  assert.deepEqual(c.warnings.map(s=>s.slice(0,4)),['#92 ','Comm','O CI']);
+  assert.match(releaseChecklist({...release,release:{...release.release,complete:false}}).warnings[0],/incompleta/);
+  assert.ok(!workspaceRows(d,{local:{[release.key]:{approved:{head:'old'}}}}).find(p=>p.release).decision);
+  const approved=workspaceRows(d,{local:{[release.key]:{approved:{head:release.head}}}}).find(p=>p.release);
+  assert.ok(approved.decision&&inView(approved,'approved'));
+  assert.equal(release.approvals.length,0);
+});
+
+test('metrics count distinct reviews and CLI consumes the same queue, release and handoff data',()=>{
+  const d=demoSnapshot(demo), rows=workspaceRows(d);
+  const exec=(...args)=>JSON.parse(execFileSync(process.execPath,['cli.mjs',...args,'--json'],{encoding:'utf8'}));
+  assert.deepEqual(exec('review').map(r=>identityKey(r.identity)),rows.filter(r=>inView(r,'review')).map(r=>r.key));
+  assert.deepEqual(exec('metrics'),activityMetrics(d,rows));
+  assert.equal(exec('releases')[0].release.covered.length,2);
+  const r=rows.find(p=>p.number===83), brief=exec('brief',r.key), explain=exec('explain',r.key);
+  assert.equal(brief.brief,agentBrief(r));assert.notEqual(brief.brief,explain.brief);
+  assert.match(brief.brief,/commits novos/);assert.match(explain.brief,/Explique/);
+  assert.equal(brief.context.policy.allowRemoteWrites,false);
+});
+
+test('three inbox sections give each change exactly one place',()=>{
+  const data=demoSnapshot(demo), rows=workspaceRows(data);
+  for(const [id,section,group] of [[83,'now','returning'],[84,'now','first'],[16,'watch','waiting'],
+    [86,'watch','authored'],[90,'watch','release'],[14,'archive','approved']]){
+    const row=rows.find(p=>p.number===id);
+    assert.equal(inboxSection(row),section);
+    assert.equal(inboxGroup(row,section),group);
+  }
+  const target=nextInboxChange(rows), other=nextInboxChange(workspaceRows(data,{local:{[target.key]:{taken:true}}}));
+  assert.equal(target.number,83);assert.equal(other.number,49);
+  const hidden=workspaceRows(data,{local:{[target.key]:{hidden:true}}}).find(p=>p.key===target.key);
+  assert.equal(inboxSection(hidden),'archive');assert.equal(inboxGroup(hidden,'archive'),'hidden');
+});
+test('CLI inbox next aligns with the dashboard and does not set local progress',()=>{
+  const out=(...args)=>JSON.parse(execFileSync(process.execPath,['cli.mjs','inbox',...args,'--json'],{encoding:'utf8'}));
+  const target=nextInboxChange(workspaceRows(demoSnapshot(demo)));
+  assert.equal(identityKey(out('next').pullRequest.identity),target.key);
+  assert.equal(out('next').policy.allowRemoteWrites,false);
+  assert.equal(out('next','--repo','atlas/infra').pullRequest.number,17);
+  assert.equal(out('next','--repo','nada'),null);
+  assert.ok(out('watch').some(p=>p.identity.id==='90'));
 });

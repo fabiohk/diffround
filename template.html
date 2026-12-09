@@ -1,11 +1,58 @@
-<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pull Desk · Inbox de revisão</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#fbf8ef;color:#29281d;font:16px/1.45 system-ui,sans-serif}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}header{background:#20291d;color:#f9f5e6;border-bottom:4px solid #e2c65e}header>div,main{max-width:1000px;margin:auto;padding:0 26px}header>div{display:flex;justify-content:space-between;align-items:center;min-height:56px;gap:15px}.brand{font-weight:850;letter-spacing:-.04em;font-size:23px}.flag,.eyebrow{font:700 12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}.flag{padding:4px 8px;border:1px solid #829077;color:#e8eddb}.intro{padding:34px 0 24px}.eyebrow{color:#4e6443}.intro h1{font-size:clamp(33px,6vw,62px);letter-spacing:-.075em;line-height:.98;margin:10px 0}.intro p{margin:11px 0 0;color:#555348}.controls{display:grid;grid-template-columns:2fr 1fr 1fr 1.4fr;gap:12px;padding:15px 0}.controls label{font-weight:700;font-size:13px}.controls input,.controls select{display:block;width:100%;height:42px;margin-top:4px;background:#fffdf7;border:1px solid #77776a;border-radius:5px;padding:6px 10px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{border:1px solid #77776a;padding:6px 12px;background:transparent;border-radius:3px}.tabs button[aria-pressed=true]{background:#324b2e;color:white;border-color:#324b2e}.tabs button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8a5c00;outline-offset:2px}#summary{font-size:14px;color:#555348}.lane{background:#fffdf7;border:1px solid #b4aea0;border-top:4px solid #5b754d;border-radius:6px;padding:14px 16px 0;margin:12px 0 16px}.lane.first{border-top-color:#967410}.lane.author{border-top-color:#626c77}.lane h2{display:inline;font-size:20px;letter-spacing:-.035em}.pill{display:inline-block;border-radius:3px;padding:3px 6px;font:650 12px/1.2 ui-monospace,monospace;background:#eeeade;color:#423d32;white-space:nowrap}.count{margin-left:8px}.rows{list-style:none;padding:0;margin:10px 0 0}.pr{border-top:1px solid #dedacc;display:flex;justify-content:space-between;gap:12px;padding:12px 0}.pr h3{margin:0;font-size:16px}.why{margin:3px 0;font-size:14px;color:#3f5140}.meta{font:13px ui-monospace,monospace;color:#555348}.badges{display:flex;align-items:flex-start;flex-wrap:wrap;justify-content:flex-end;gap:5px}.ci.failed{background:#f8dfd7;color:#83281b}.ci.passed{background:#e1edd9;color:#2b4a24}.ci.pending{background:#f2e5b2;color:#664a08}.empty{color:#555348;padding:9px 0 13px;border-top:1px solid #dedacc}footer{padding:10px 0 20px;color:#555348;font-size:13px}@media(max-width:600px){header>div,main{padding:0 14px}.controls{grid-template-columns:1fr 1fr}.controls label:first-child{grid-column:1/-1}.pr{flex-direction:column;gap:7px}.badges{justify-content:flex-start}.intro{padding-top:23px}}
-.importer label{display:block;font-weight:700}.importer input{max-width:100%}.importer p{margin:4px 0;font-size:13px;color:#555348}</style></head>
-<body><header><div><span class="brand">Pull Desk</span><span class="flag">Demo offline</span></div></header>
-<main><div class="intro"><div class="eyebrow">Mesa de revisão / GitHub</div><h1>O que precisa de você?</h1><p>Uma fila de pull requests com o motivo de cada próxima ação.</p></div>
-<div class="importer"><label for="snapshot">Importar snapshot local (JSON)</label> <input id="snapshot" type="file" accept=".json,application/json"><p id="snapshot-status" role="status">Mostrando dados fictícios.</p></div><div class="controls"><label>Buscar mudança<input id="search" type="search" placeholder="Título, número ou autor"></label><label>Repositório<select id="repo"><option value="">Todos</option></select></label><label>Stack<select id="stack"><option value="">Todas</option></select></label><label>Origem<select id="origin"><option value="">Todas</option></select></label></div>
-<div class="tabs" id="tabs" role="group" aria-label="Filtrar fila"><button type="button" data-lane="all" aria-pressed="true">Todas</button><button type="button" data-lane="first" aria-pressed="false">Primeira revisão</button><button type="button" data-lane="again" aria-pressed="false">Voltou pra mim</button><button type="button" data-lane="author" aria-pressed="false">Esperando o autor</button></div>
-<p id="summary" aria-live="polite"></p><div id="lanes"></div><noscript>Ative JavaScript para usar os filtros da demonstração.</noscript>
-<footer>Dados e repositórios fictícios. A demo não acessa nem altera o GitHub.</footer></main>
-<script>/* BUNDLE */</script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>ReviewBaton · Sua fila de revisão</title>
+<meta name="description" content="Uma fila de revisão para saber o que pede sua atenção agora.">
+<style>/* STYLE */</style>
+</head>
+<body>
+<a href="#queue-heading" class="skip">Ir para a fila</a>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="currentColor"/><path d="M9.5 23.5 21 12m-3.5 13 9-9m-4 9h4v-4" stroke="#13233b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="13" r="2" fill="#13233b"/></svg>
+      <div><strong>ReviewBaton</strong><span>Mesa de código</span></div>
+    </div>
+    <div class="rail-label">Sua mesa</div>
+    <nav id="nav" aria-label="Visualizações"></nav>
+    <div class="rail-bottom">
+      <button id="source" type="button" class="rail-link"><span data-icon="box"></span><span>Fonte de dados</span></button>
+      <button id="architecture" type="button" class="rail-link"><span data-icon="layers"></span><span>Como funciona</span></button>
+      <div class="rail-note"><b id="mode"></b><span id="source-note"></span></div>
+    </div>
+  </aside>
+  <main id="main">
+    <header class="worktop">
+      <div class="statusline"><span class="eyebrow">WORKSPACE</span><b id="scope">Fila pessoal</b></div>
+      <button class="quiet refresh" type="button" id="refresh"><span data-icon="refresh"></span><span id="refresh-label">Simular novo commit</span></button>
+    </header>
+    <div class="workgrid">
+      <section class="queue" aria-labelledby="queue-heading">
+        <header class="queue-head">
+          <div class="queue-kicker"><span class="eyebrow" id="queue-count"></span><button type="button" class="next" id="next">Pegar próximo</button></div>
+          <h1 id="queue-heading" tabindex="-1"></h1>
+          <p id="queue-description"></p>
+        </header>
+        <div class="tools">
+          <label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Buscar título, repo ou #PR" aria-label="Buscar título, repositório ou número do PR"></label>
+          <button id="filters" class="quiet" type="button" aria-expanded="false" aria-controls="filter-panel"><span data-icon="filter"></span>Filtros</button>
+        </div>
+        <div id="filter-panel" class="filter-panel" hidden>
+          <label>Repositório<select id="repo"></select></label><label>Origem<select id="origin"></select></label>
+          <label>Ordenação<select id="sort"><option value="priority">Prioridade</option><option value="oldest">Mais antigos</option><option value="size">Menor mudança</option></select></label>
+        </div>
+        <div id="feed"></div>
+      </section>
+      <aside class="inspector" id="inspector" aria-label="Contexto da mudança"></aside>
+    </div>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"><div class="sheet" id="sheet"></div></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<input type="file" id="snapshot" accept=".json,application/json" hidden>
+<script>/* BUNDLE */</script>
+</body>
+</html>
