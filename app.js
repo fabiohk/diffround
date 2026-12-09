@@ -32,6 +32,8 @@ const uiGroups={
 const uiMedium=()=>matchMedia('(max-width: 860px)').matches;
 const uiStore='reviewbaton-inbox-v2';
 const uiEmptyMarks=()=>Object.create(null);
+const uiLive=!!document.querySelector('meta[name="reviewbaton-local"]');
+let uiConnected=false,uiLoading=false,uiSyncVersion=0,uiStatus='';
 function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'?x:{};}catch{return {};}}
 let uiSaved=uiRead(),uiRound=uiSaved.round===1?1:0,uiLocal=Object.assign(uiEmptyMarks(),uiSaved.local||{});
 let uiData,uiRaw,uiDemo=true,uiView='now',uiFocus='',uiTimer,uiPopup=null,uiTrigger=null,uiRows=[];
@@ -67,7 +69,7 @@ function uiEntry(p){
   const delta=uiCommitCount(p), repoNick=p.repo.split('/').at(-1)?.slice(0,2).toUpperCase();
   return '<div class="entry"><button type="button" data-key="'+uiEsc(p.key)+'"'+(p.key===uiFocus?' aria-current="true"':'')+'>'+
     '<span class="repo-mark" aria-hidden="true">'+uiEsc(repoNick)+'</span><span><span class="entry-title">'+uiEsc(p.title)+'</span>'+
-    '<span class="entry-meta"><b>'+uiEsc(p.repo)+' #'+p.number+'</b><span>'+uiEsc(p.author||'Sem autoria')+'</span>'+
+    '<span class="entry-meta"><b>'+uiEsc(p.repo)+' #'+p.number+'</b><span>'+uiEsc(p.authorLabel||p.author||'Sem autoria')+'</span>'+
     '<span>'+uiEsc(uiProvider(p.identity.provider))+'</span></span></span><span class="entry-tail">'+
     (delta?'<span class="delta" aria-label="'+delta+(delta===1?' commit novo':' commits novos')+'">+'+delta+' '+(delta===1?'commit':'commits')+'</span>':'')+
     (p.ci==='failed'?'<span class="bad">CI falhou</span>':!delta&&uiAge(p)?'<span>'+uiAge(p)+'</span>':'')+'</span></button></div>';
@@ -89,7 +91,7 @@ function uiInspect(p){
   let lane=p.hidden?'OCULTO':p.taken?'EM ANDAMENTO':p.lane==='again'?'VOLTOU PRA VOCÊ':
     p.lane==='author'?'COM O AUTOR':p.release?'RELEASE':p.own?'SEU PR':p.approved?'APROVADO':p.pending?'PARA REVISAR':'CONTEXTO';
   return '<div data-current="'+uiEsc(p.key)+'"><header class="inspector-top"><div class="eyebrow">'+lane+'</div>'+
-    '<h2>'+uiEsc(p.title)+'</h2><p>'+uiEsc(p.repo)+' #'+p.number+' · '+uiEsc(uiProvider(p.identity.provider))+' · '+uiEsc(p.author||'Sem autoria')+
+    '<h2>'+uiEsc(p.title)+'</h2><p>'+uiEsc(p.repo)+' #'+p.number+' · '+uiEsc(uiProvider(p.identity.provider))+' · '+uiEsc(p.authorLabel||p.author||'Sem autoria')+
     (p.base?' · base '+uiEsc(p.base):'')+'</p></header><div class="inspect-body"><div class="inspect-block">'+
     '<h3>Por que este PR aparece aqui?</h3><p>'+uiEsc(uiWhy(p))+'</p>'+
     '<dl class="facts"><div><dt>CI</dt><dd class="'+(p.ci==='failed'?'bad':p.ci==='passed'?'ok':'')+'">'+uiCI(p)+'</dd></div>'+
@@ -110,10 +112,13 @@ function uiRender() {
     query:uiId('search').value,sort:uiId('sort').value,local:uiLocal});
   const visible=uiRows.filter(p=>inboxSection(p)===uiView);
   if(!visible.some(p=>p.key===uiFocus))uiFocus=visible[0]?.key||'';
-  uiId('mode').textContent=uiDemo?'Demo com dados fictícios':'Snapshot local';
-  uiId('source-note').textContent=uiDemo?'Sem conexão com repositórios':'Arquivo mantido nesta aba';
-  uiId('scope').textContent=uiDemo?'Dados fictícios':'Snapshot local';
-  uiId('refresh-label').textContent=uiDemo?'Simular novo commit':'Abrir novo snapshot';
+  const names=uiConnected?(uiRaw.sync?.sources??[]).map(s=>uiProvider(s.provider)).join(' + '):'';
+  uiId('mode').textContent=uiConnected?(names||'Conectores')+' · Só leitura':uiDemo?'Demo com dados fictícios':'Snapshot local';
+  uiId('source-note').textContent=uiConnected?(uiRaw.sync?.sources??[]).flatMap(s=>s.projects??[]).join(', '):uiDemo?'Sem conexão com repositórios':'Arquivo mantido nesta aba';
+  uiId('scope').textContent=uiConnected?(names||'Conectores')+' · Só leitura':uiLive&&!uiDemo&&!uiData.prs.length?'Conectores locais':uiDemo?'Dados fictícios':'Snapshot local';
+  uiId('refresh-label').textContent=uiLoading?'Buscando PRs…':uiLive?'Atualizar conectores':uiDemo?'Simular novo commit':'Abrir novo snapshot';
+  uiId('refresh').disabled=uiLoading;
+  const state=uiId('connect-state');state.textContent=uiStatus;state.hidden=!uiStatus;
   uiId('nav').innerHTML=Object.entries(uiViews).map(([k,v])=>'<button type="button" class="nav-item" data-view="'+k+'"'+
     (k===uiView?' aria-current="page"':'')+'>'+uiIcon(v.icon)+'<span class="label">'+v.name+'</span><span class="counter">'+uiRows.filter(p=>inboxSection(p)===k).length+'</span></button>').join('');
   const v=uiViews[uiView];
@@ -131,25 +136,40 @@ function uiRender() {
   uiId('inspector').innerHTML=uiInspect(visible.find(p=>p.key===uiFocus));
 }
 function uiHeader(title){return '<div class="sheet-head"><h2 id="dialog-title">'+title+'</h2><button type="button" class="quiet" data-action="close" aria-label="Fechar">'+uiIcon('close')+'</button></div>';}
+function uiCommand(p,intent){
+  const command="review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'";
+  if(uiConnected){
+    const provider=p.identity.provider;
+    const source=(uiRaw.sync?.sources??[]).find(s=>s.provider===provider);
+    const quote=s=>"'"+String(s).replace(/'/g,String.fromCharCode(39,34,39,34,39))+"'";
+    if(source&&['github','gitlab','bitbucket'].includes(provider))
+      return command+' --'+provider+' '+quote(p.identity.project)+(source.publicOnly?' --public --viewer '+quote(p.viewer):'');
+  }
+  return command+(uiDemo&&!uiRound?'':" --input snapshot.json");
+}
 function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
   const d=uiId('dialog'),s=uiId('sheet');
   if(!d.open)uiTrigger=trigger;
   uiPopup={kind,p,intent};
   if(kind==='architecture'){
     s.innerHTML=uiHeader('Como funciona')+'<p>A CLI e o dashboard são duas entradas para o mesmo motor. Hoje, o fluxo é local:</p>'+
-      '<ol class="diagram"><li><b>Dados fictícios ou snapshot JSON v1</b><span>No produto, um adaptador de leitura poderá trazer dados de GitHub, GitLab ou Bitbucket. Nenhum está conectado hoje.</span></li>'+
+      '<ol class="diagram"><li><b>Dados fictícios ou snapshot JSON v1</b><span>GitHub, GitLab.com e Bitbucket Cloud podem alimentar a fila no modo local. A demo hospedada ainda não conecta contas.</span></li>'+
       '<li><b>Normalização e fila</b><span>O motor identifica cada mudança por origem, host, repositório e ID. Só sinaliza retorno quando há evidência do commit novo.</span></li>'+
       '<li class="split"><div><b>Dashboard</b><span>Lê o arquivo na aba e mantém ações locais.</span></div><div><b>CLI</b><span>Lê o mesmo arquivo e usa as mesmas regras.</span></div></li>'+
       '<li><b>Contexto pro agente</b><span>Saem JSON e instrução de leitura. O ReviewBaton não roda o agente nem publica nada.</span></li></ol>'+
-      '<p class="caption">O site serve a interface estática. Não existe banco, backend de análise, sincronização ou API de IA nesta versão.</p>';
+      '<p class="caption">O site serve a interface estática. Para conectar, o processo local da CLI faz a leitura sem enviar credenciais à aba.</p>';
   }else if(kind==='source'){
-    s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiDemo?'Você está vendo a demo. O botão Simular novo commit muda apenas esse cenário fictício.':'Você está usando um snapshot local. Nenhum arquivo é enviado ao site.')+'</p>'+
-      '<p class="caption">O snapshot exportado pode ser usado na CLI. Ele não inclui seu progresso local.</p>'+
-      '<div class="sheet-actions">'+uiAction('import','Abrir snapshot JSON','primary')+uiAction('download','Baixar snapshot para a CLI')+uiAction('reset','Restaurar demo')+'</div>';
+    const githubActions=uiLive?uiAction('remote','Atualizar conectores','primary'):'';
+    s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiConnected?'Conectores somente leitura. O processo local busca os PRs ou MRs; a aba não recebe credenciais.':
+      uiDemo&&!uiLive?'Você está vendo a demo. Para ler PRs reais, abra o dashboard local com a CLI.':'Arquivo opcional. Você pode voltar a consultar os conectores a qualquer momento.')+'</p>'+
+      (!uiLive?'<pre>review-baton serve --github dono/repo</pre>':'')+
+      '<p class="caption">O snapshot exportado pode ser usado offline; ele não inclui seu progresso local.</p>'+
+      '<div class="sheet-actions">'+githubActions+uiAction('import','Abrir snapshot JSON')+uiAction('download','Baixar snapshot para a CLI')+
+      (uiLive?'':uiAction('reset','Restaurar demo'))+'</div>';
   }else if(kind==='detail'){
     s.innerHTML='<div class="narrow-detail">'+uiHeader('Detalhes do PR')+uiInspect(p)+'</div>';
   }else {
-    const cmd="review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'"+(uiDemo&&!uiRound?'':" --input snapshot.json");
+    const cmd=uiCommand(p,intent);
     const json=JSON.stringify(exportContext(uiData,p),null,2);
     s.innerHTML=uiHeader('Contexto pro agente')+'<p>'+uiEsc(p.title)+'</p>'+
       '<div class="sheet-actions"><button type="button" data-action="mode-review" class="'+(intent==='review'?'primary':'quiet')+'" aria-pressed="'+(intent==='review')+'">Revisar</button>'+
@@ -214,6 +234,7 @@ for(const id of ['repo','origin','sort','search'])uiId(id).addEventListener(id==
 uiId('architecture').addEventListener('click',()=>uiDialog('architecture'));
 uiId('source').addEventListener('click',()=>uiDialog('source'));
 uiId('refresh').addEventListener('click',()=>{
+  if(uiLive){void uiLoadRemote();return;}
   if(!uiDemo){uiId('snapshot').click();return;}
   if(uiRound){uiToast('O cenário já recebeu o commit novo. Você pode restaurar a demo em Fonte de dados.');return;}
   uiRound=1;uiSeed();uiSave();uiClear();uiView='now';uiFocus='';
@@ -234,6 +255,7 @@ uiId('sheet').addEventListener('click',async e=>{
     uiClear();uiControls();uiRender();uiId('dialog').close();uiToast('Demo restaurada.');return;
   }
   if(a==='import'){uiId('dialog').close();uiId('snapshot').click();return;}
+  if(a==='remote'){uiId('dialog').close();void uiLoadRemote();return;}
   if(a==='download'){
     const url=URL.createObjectURL(new Blob([JSON.stringify(uiRaw,null,2)],{type:'application/json'}));
     const link=document.createElement('a');link.href=url;link.download='snapshot.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return;
@@ -244,7 +266,7 @@ uiId('sheet').addEventListener('click',async e=>{
   }
   if(a==='copy-json')return uiCopy(JSON.stringify(exportContext(uiData,p),null,2));
   if(a==='copy-brief')return uiCopy(agentBrief(p,intent));
-  if(a==='copy-cli')return uiCopy("review-baton "+(intent==='review'?'brief':'explain')+" '"+p.key+"'"+(uiDemo&&!uiRound?'':" --input snapshot.json"));
+  if(a==='copy-cli')return uiCopy(uiCommand(p,intent));
   uiApply(a,p);
 });
 uiId('snapshot').addEventListener('change',async e=>{
@@ -258,8 +280,40 @@ uiId('snapshot').addEventListener('change',async e=>{
       const allowed=new Set(normalized.prs.filter(p=>existing.get(identityKey(p.identity))===p.viewer).map(p=>identityKey(p.identity)));
       for(const key of Object.keys(uiLocal))if(!allowed.has(key))delete uiLocal[key];
     }
-    uiRaw=raw;uiData=normalized;uiDemo=false;uiView='now';uiFocus='';
+    uiSyncVersion++;uiLoading=false;uiStatus='';uiConnected=false;uiRaw=raw;uiData=normalized;uiDemo=false;uiView='now';uiFocus='';
     uiClear();uiControls();uiRender();uiToast('Snapshot aberto localmente.');
   }catch{uiToast('Não foi possível abrir. Use um snapshot v1 de até 5 MiB.');}
 });
-uiSeed();uiControls();uiRender();
+async function uiLoadRemote(){
+  if(!uiLive||uiLoading)return;
+  const id=++uiSyncVersion;
+  uiLoading=true;uiStatus='Buscando nas origens configuradas…';uiRender();
+  try{
+    const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-ReviewBaton-Request':'1'},cache:'no-store'});
+    const result=await res.json();
+    if(id!==uiSyncVersion)return;
+    if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui atualizar a fila.');
+    if(!['github','gitlab','bitbucket','connected'].includes(result.connector))throw new Error('Fonte inesperada no servidor local.');
+    const normalized=normalizeSnapshot(result.snapshot,result.connector+'-live');
+    if(!uiConnected||normalized.viewer!==uiData.viewer){
+      uiLocal=uiEmptyMarks();uiView='now';uiFocus='';uiClear();
+    }
+    uiConnected=true;uiDemo=false;uiRaw=result.snapshot;uiData=normalized;uiControls();
+    const warnings=Array.isArray(uiRaw.sync?.warnings)?uiRaw.sync.warnings.filter(x=>typeof x==='string').join(' '):'';
+    uiStatus=[result.cached?'Usando a leitura dos últimos 30 segundos.':'',warnings].filter(Boolean).join(' ');
+    if(!warnings)uiToast(result.cached?'Fila já está atualizada.':'Fila atualizada direto das origens.');
+  }catch(e){
+    if(id!==uiSyncVersion)return;
+    uiStatus=(uiConnected?'Última leitura mantida. ':'')+(e.message||'Falha ao consultar os conectores.');
+  }finally{
+    if(id===uiSyncVersion){uiLoading=false;uiRender();}
+  }
+}
+if(uiLive){
+  uiDemo=false;uiLocal=uiEmptyMarks();
+  uiRaw={schemaVersion:1,viewer:'local',asOf:new Date().toISOString(),prs:[]};
+  uiData=normalizeSnapshot(uiRaw,'connecting');
+  uiControls();uiRender();void uiLoadRemote();
+}else{
+  uiSeed();uiControls();uiRender();
+}

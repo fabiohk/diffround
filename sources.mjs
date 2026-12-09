@@ -51,7 +51,7 @@ export function normalizeSnapshot(raw, source='local-json') {
       reviewers:Array.isArray(p.reviewers)?p.reviewers.slice(0,100).map(srcText).filter(Boolean):[],
       approvalsRequired:srcNat(p.approvalsRequired)?p.approvalsRequired:null,
       base:srcText(p.base),createdAt:srcTime(p.createdAt)?p.createdAt:'', repo:identity.project, number:p.number, title:p.title,
-      stack:srcText(p.stack), author:srcText(p.author), state:['OPEN','CLOSED','MERGED'].includes(p.state)?p.state:'UNKNOWN',
+      stack:srcText(p.stack), author:srcText(p.author), authorLabel:srcText(p.authorLabel).trim().slice(0,160), state:['OPEN','CLOSED','MERGED'].includes(p.state)?p.state:'UNKNOWN',
       draft:typeof p.draft==='boolean'?p.draft:null, readyAt:srcTime(p.readyAt)?p.readyAt:'',
       ci:['passed','pending','failed'].includes(p.ci)?p.ci:'unknown', head, reviewsComplete, reviews, linearCommits};
   });

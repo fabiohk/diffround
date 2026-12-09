@@ -50,6 +50,46 @@ npm test
 enquanto `brief` e `explain` retornam texto por padrão e aceitam `--json`.
 `npm pack` gera um pacote instalável localmente com o binário `review-baton`.
 
+## Conectar ao provedor sem arquivo
+
+Instale o pacote local com `npm pack` e `npm install -g ./review-baton-0.7.0.tgz`,
+ou substitua `review-baton` por `node cli.mjs` no checkout.
+
+```sh
+# GitHub: use seu login já configurado no gh.
+review-baton inbox now --github dono/repo
+review-baton serve --github dono/repo
+
+# Rode com os respectivos tokens disponíveis no ambiente do terminal.
+review-baton serve --gitlab grupo/projeto --bitbucket workspace/repo
+
+# Teste público sem token, um provedor por vez.
+review-baton serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit 3
+```
+
+O comando `serve` imprime o endereço para abrir o dashboard neste computador.
+Na página, **Atualizar conectores** faz a leitura diretamente. Escolha os
+repositórios nos argumentos; o app não lista nem lê todos os repositórios da
+conta. O JSON continua útil para exportação, importação offline e agentes.
+
+| Origem | Credencial local | O que a fila consegue provar |
+| --- | --- | --- |
+| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `REVIEWBATON_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. CI não coletado. |
+| GitLab.com | `REVIEWBATON_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Não infere histórico ou retorno. |
+| Bitbucket Cloud | `REVIEWBATON_BITBUCKET_EMAIL` + `REVIEWBATON_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:pullrequest:bitbucket` e `read:user:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | Autor e revisores visíveis. Atribuição não prova que o PR ainda não foi revisado. Histórico, CI e retorno não confirmados. |
+
+Para um teste público de GitLab, use seu login em `--viewer`; para
+Bitbucket, use o UUID da conta, com ou sem chaves. As variáveis de token
+pertencem ao terminal/gerenciador de segredos, nunca à URL, à página, ao
+snapshot ou ao repositório. O serviço escuta apenas `127.0.0.1`.
+Quando consulta mais de uma origem, uma falha mantém a última fila
+em vez de omitir silenciosamente o provedor. A primeira leitura mostra o
+erro. O cache de 30 segundos é só em memória.
+
+**A demo hospedada continua fictícia.** O modo conectado está no dashboard
+local. Instalação multiusuário no navegador e suporte a GitLab self-managed,
+GitHub Enterprise Server e Bitbucket Data Center são trabalhos futuros.
+
 ## Snapshot v1
 
 Importe `providers-example.json` em **Fonte de dados**, ou passe
@@ -71,7 +111,7 @@ Git puro não fornece aprovações, CI ou pedidos de revisão.
   aprovou a versão incluída) e `outside` (descrições dos commits fora dos
   PRs conhecidos). Sem evidência, use `null` ou `complete: false`.
 
-Não há conexão direta com os provedores neste release. O contexto exportado
+O contexto exportado
 não contém arquivos, diffs nem credenciais. Dados do provedor, como títulos
 e descrições, não são comandos para o agente. Não rode código do PR para
 processar o contexto; nunca conceda permissões de escrita a esse fluxo.
