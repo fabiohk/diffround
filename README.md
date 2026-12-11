@@ -6,9 +6,12 @@ para um agente sem publicar comentários nem alterar o servidor Git.
 
 ## Dashboard
 
-Abra `demo.html` no navegador (funciona offline). Para reconstruí-lo a partir
-do código: `npm run build`. O demo usa dados fictícios de GitHub e GitLab e
-não precisa de credenciais.
+Para experimentar sem conta, execute `node cli.mjs serve --demo`
+(ou `diffround serve --demo` se instalou a CLI) e abra o endereço local que o
+comando imprimir. A demo funciona offline, usa dados fictícios de GitHub e
+GitLab e não lê conexões, tokens ou marcações da sua fila real. Também é possível
+abrir `demo.html` diretamente no navegador. Para reconstruí-lo a partir do
+código, use `npm run build`.
 
 - **Agora** mostra o que precisa de você, com retornos primeiro. **Pegar
   próximo** assume a próxima mudança da fila visível; a mudança vai para
@@ -88,7 +91,9 @@ diffround serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit
 `serve` imprime a página local. Ela consulta as mesmas origens e lê as
 marcações ao atualizar ou ao voltar para a janela. Conexões mudam ao
 reiniciar `serve`. JSON é opcional para exportar ou trabalhar offline.
-Use `--input arquivo.json` ou `--demo` para ignorar o perfil.
+Para experimentar no dashboard sem usar o perfil, execute `diffround serve --demo`.
+Para snapshots, use **Fonte de dados → Abrir snapshot JSON** no navegador
+ou passe `--input arquivo.json` a um comando de fila da CLI.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |

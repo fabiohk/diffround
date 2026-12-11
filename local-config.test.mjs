@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { readConnections, saveConnection, connectionFlags } from './local-config.mjs';
@@ -111,4 +111,40 @@ test('dashboard uses private cross-process marks and refuses a cross-origin or u
   await setQueueMark(row,'hidden',true,queueOptions);
   const changedViewer={...data,prs:data.prs.map(x=>({...x,viewer:'different-viewer'}))};
   assert.deepEqual({...await readQueueMarks(changedViewer,queueOptions)},{});
+});
+
+test('serve --demo opens the static dashboard without reading the connected profile',async t=>{
+  const inaccessible=join(root,'package.json');
+  const env={...process.env};
+  for(const key of Object.keys(env))if(key.endsWith('_CONFIG_DIR'))delete env[key];
+  env.XDG_CONFIG_HOME=inaccessible;
+  env.APPDATA=inaccessible;
+  const worker=spawn(process.execPath,['cli.mjs','serve','--demo','--port','0'],{cwd:root,env});
+  t.after(()=>worker.kill());
+  const origin=await new Promise((resolve,reject)=>{
+    let stdout='',stderr='';
+    const timeout=setTimeout(()=>reject(new Error('A demo não iniciou. '+stderr)),5000);
+    const finish=(fn,value)=>{clearTimeout(timeout);fn(value);};
+    worker.once('error',err=>finish(reject,err));
+    worker.once('exit',code=>finish(reject,new Error('Saída da demo: '+code+' '+stderr)));
+    worker.stderr.on('data',chunk=>stderr+=chunk);
+    worker.stdout.on('data',chunk=>{
+      stdout+=chunk;
+      const match=stdout.match(/http:\/\/127\.0\.0\.1:\d+\//);
+      if(match)finish(resolve,match[0]);
+    });
+  });
+  const response=await fetch(origin);
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-security-policy'),/connect-src 'none'/);
+  const html=await response.text();
+  assert.match(html,/<title>DiffRound/);
+  assert.doesNotMatch(html,/<meta name="[^"]+-local" content="enabled"/);
+  for(const path of ['api/snapshot','api/prompts/write','api/queue/write']){
+    const result=await fetch(new URL(path,origin),{method:'POST',headers:{origin:new URL(origin).origin}});
+    assert.equal(result.status,404);
+    await result.json();
+  }
+  await assert.rejects(run(process.execPath,['cli.mjs','serve','--demo','--github','o/r'],{cwd:root,env}),
+    /--demo não pode ser combinado/);
 });

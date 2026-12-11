@@ -22,18 +22,18 @@ async function requestJson(req,limit){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
 }
 
-export function createDashboardServer({connector,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
-  if(!connector?.id||typeof connector.read!=='function')throw new TypeError('Conector inválido.');
+export function createDashboardServer({connector,offlineDemo=false,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
+  if(offlineDemo?connector:!connector?.id||typeof connector.read!=='function')throw new TypeError('Conector inválido.');
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Dashboard não foi compilado.');
   const jsHash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
-  const page=html.replace('</head>','<meta name="reviewbaton-local" content="enabled">\n</head>');
+  const page=offlineDemo?html:html.replace('</head>','<meta name="reviewbaton-local" content="enabled">\n</head>');
   let shared=null,cached=null,cachedNormalized=null,cachedAt=0;
   const originFor=req=>'http://'+req.headers.host;
   const headers={
     'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
     'Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin',
-    'Content-Security-Policy':`default-src 'none'; script-src 'sha256-${jsHash}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
+    'Content-Security-Policy':`default-src 'none'; script-src 'sha256-${jsHash}'; style-src 'unsafe-inline'; connect-src '${offlineDemo?'none':'self'}'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
   };
   function reply(res,status,value,type='application/json; charset=utf-8'){
     res.writeHead(status,{...headers,'Content-Type':type});
@@ -48,7 +48,7 @@ export function createDashboardServer({connector,html,allowedHost='',cacheMs=300
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    if(req.method!=='POST'||!['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write'].includes(req.url)){
+    if(offlineDemo||req.method!=='POST'||!['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write'].includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
     // Strict same-origin local UI only; no cross-origin headers are returned.
@@ -146,10 +146,10 @@ export function createDashboardServer({connector,html,allowedHost='',cacheMs=300
   return server;
 }
 
-export async function serveDashboard({connector,port=4782,html,promptOptions,queueOptions}) {
+export async function serveDashboard({connector,offlineDemo=false,port=4782,html,promptOptions,queueOptions}) {
   if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Informe uma porta válida.');
   const body=html??await readFile(new URL('demo.html',import.meta.url),'utf8');
-  const server=createDashboardServer({connector,html:body,promptOptions,queueOptions});
+  const server=createDashboardServer({connector,offlineDemo,html:body,promptOptions,queueOptions});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});
