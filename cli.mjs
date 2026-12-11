@@ -11,7 +11,7 @@ import { serveDashboard } from './dashboard.mjs';
 import { connectionFlags, readConnections, saveConnection } from './local-config.mjs';
 import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
-const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor>\n     diffround serve | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
+const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor>\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
 const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
@@ -43,10 +43,10 @@ try {
         return loadSource(values.input);
       }});
     }else if(cmd==='serve'){
-      if(!connection)throw new Error('Configure um provedor com diffround connect github dono/repo ou passe um conector a este comando.');
-      if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit'].includes(key)))throw new Error(help);
+      if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit','demo'].includes(key)))throw new Error(help);
+      if(!connection&&!values.demo)throw new Error('Abra a demo com diffround serve --demo ou conecte uma fonte com diffround connect github dono/repo.');
       if(values.port!==undefined&&!/^\d{1,5}$/.test(values.port))throw new Error('Informe uma porta válida.');
-      const {url}=await serveDashboard({connector:connection,port:values.port===undefined?4782:Number(values.port)});
+      const {url}=await serveDashboard({connector:connection,offlineDemo:values.demo,port:values.port===undefined?4782:Number(values.port)});
       console.log('DiffRound · abra '+url);
     } else if (['context','brief','explain'].includes(cmd)) {
       const [, target] = positionals;
