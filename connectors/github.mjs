@@ -71,6 +71,32 @@ function chainFromComparison(data,older,head){
   return chain.at(-1)===head?chain:[];
 }
 
+const failedRun=new Set(['failure','timed_out','cancelled','action_required','startup_failure','stale']);
+const passedRun=new Set(['success','neutral','skipped']);
+// Combines check runs and commit statuses for one head; anything unreadable stays unknown.
+export function githubCiState(checks,status){
+  const runs=Array.isArray(checks?.check_runs)?checks.check_runs:null;
+  const complete=runs&&Number.isSafeInteger(checks.total_count)&&checks.total_count===runs.length;
+  const states=Array.isArray(status?.statuses)?status.statuses.map(s=>s?.state):[];
+  const seen=[];
+  if(complete)for(const run of runs){
+    if(run?.status!=='completed')seen.push('pending');
+    else seen.push(failedRun.has(run.conclusion)?'failed':passedRun.has(run.conclusion)?'passed':'unknown');
+  }
+  for(const state of states)seen.push(state==='success'?'passed':state==='pending'?'pending':['failure','error'].includes(state)?'failed':'unknown');
+  if(seen.includes('failed'))return 'failed';
+  if(!complete&&runs)return 'unknown';
+  if(seen.includes('pending'))return 'pending';
+  if(seen.length&&seen.every(state=>state==='passed'))return 'passed';
+  return 'unknown';
+}
+export function githubMergeState(pull){
+  // GitHub computes mergeability in the background; null means it has not answered yet.
+  if(pull?.mergeable===false&&pull.mergeable_state==='dirty')return 'conflict';
+  if(pull?.mergeable===true&&['clean','has_hooks'].includes(pull.mergeable_state))return 'ready';
+  return 'unknown';
+}
+
 export function githubConnector({repos,token='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=20,maxReviewPages=3}) {
   const projects=githubRepositoryList(repos);
   if(!token&&!login(publicViewer))throw new Error('Uma credencial ou o modo público com login é necessário.');
@@ -127,6 +153,16 @@ export function githubConnector({repos,token='',publicViewer='',fetchImpl=global
             ci:'unknown',head,webUrl:'https://github.com/'+repo+'/pull/'+row.number,
             reviews:[],reviewsComplete:false,linearCommits:[],capabilities:{reviews:true,commitAncestry:true}};
           if(item.draft)return item;
+          if(item.author.toLowerCase()===account.toLowerCase()){
+            // Only your own PRs need the merge blockers, so only they pay for the extra reads.
+            try{
+              const [pull,checks,status]=await Promise.all([get(route,signal),
+                get('/repos/'+repo+'/commits/'+head+'/check-runs?per_page=100',signal),
+                get('/repos/'+repo+'/commits/'+head+'/status?per_page=100',signal)]);
+              if(pull.data?.head?.sha?.toLowerCase()===head)item.merge=githubMergeState(pull.data);
+              item.ci=githubCiState(checks.data,status.data);
+            }catch(err){if(err.kind==='rate'||err.kind==='auth'||signal.aborted)throw err;}
+          }
           const reviews=[];
           try{
             for(let page=1;page<=maxReviewPages;page++){

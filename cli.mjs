@@ -95,8 +95,9 @@ try {
           next?identityKey(next.identity)+'  '+next.title:'Nada para revisar.');
       }else{
         const selected=rows.filter(p=>inboxSection(p)===section);
-        console.log(values.json?JSON.stringify(selected.map(p=>({identity:p.identity,title:p.title,section,ci:p.ci})),null,2):
-          selected.length?selected.map(p=>identityKey(p.identity)+'  '+p.title).join('\n'):'Nenhuma mudança nesta visão.');
+        console.log(values.json?JSON.stringify(selected.map(p=>({identity:p.identity,title:p.title,section,ci:p.ci,
+          ...(p.step?{authorStep:{kind:p.step.kind,yours:p.step.yours,text:p.step.text}}:{})})),null,2):
+          selected.length?selected.map(p=>identityKey(p.identity)+'  '+p.title+(p.step?'\n  Seu PR · '+p.step.text:'')).join('\n'):'Nenhuma mudança nesta visão.');
       }
     } else if (['review','active','approved','releases','mine','metrics'].includes(cmd)) {
       if (positionals.length!==1 || values.lane) throw new Error(help);
@@ -108,9 +109,10 @@ try {
       }else{
         const selected=rows.filter(p=>inView(p,cmd));
         const summary=selected.map(p=>({identity:p.identity,number:p.number,title:p.title,state:p.lane,ci:p.ci,
+          ...(p.step?{authorStep:{kind:p.step.kind,yours:p.step.yours,text:p.step.text}}:{}),
           approvals:p.approvals?.length??null, size:p.size, release:releaseChecklist(p)}));
         console.log(values.json?JSON.stringify(summary,null,2):summary.length?summary.map(p=>identityKey(p.identity)+'  '+p.title+' · CI: '+p.ci+
-          (p.release?' · '+p.release.covered.length+'/'+p.release.total+' cobertas':'')).join('\n'):'Nenhuma mudança nesta seleção.');
+          (p.release?' · '+p.release.covered.length+'/'+p.release.total+' cobertas':'')+(p.authorStep?' · '+p.authorStep.text:'')).join('\n'):'Nenhuma mudança nesta seleção.');
       }
     } else {
       if (positionals.length>1 || !['list','next'].includes(cmd)) throw new Error(help);

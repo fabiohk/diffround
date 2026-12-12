@@ -38,6 +38,12 @@ function ciState(head,pipeline){
   if(['created','waiting_for_resource','preparing','pending','running','scheduled'].includes(pipeline.status))return 'pending';
   return 'unknown';
 }
+const mergeStates={mergeable:'ready',conflict:'conflict',need_rebase:'conflict',requested_changes:'changes',not_approved:'approvals'};
+// GitLab reports why a merge request cannot merge; anything else stays unknown.
+export function gitlabMergeState(row){
+  if(row?.has_conflicts===true)return 'conflict';
+  return Object.hasOwn(mergeStates,row?.detailed_merge_status??'')?mergeStates[row.detailed_merge_status]:'unknown';
+}
 function rowFromMergeRequest(row,repo){
   if(!row||!positive(row.iid)||typeof row.title!=='string'||!row.title.trim()||row.state!=='opened')return null;
   const head=validSha(row.sha)?row.sha.toLowerCase():'';
@@ -49,7 +55,7 @@ function rowFromMergeRequest(row,repo){
     createdAt:stamp(row.created_at)?row.created_at:'',readyAt:'',
     base:typeof row.target_branch==='string'?row.target_branch.slice(0,200):'',
     webUrl:'https://'+host+'/'+repo+'/-/merge_requests/'+row.iid,
-    ci:ciState(head,row.head_pipeline),reviews:[],linearCommits:[],
+    ci:ciState(head,row.head_pipeline),merge:gitlabMergeState(row),reviews:[],linearCommits:[],
     reviewsComplete:false,capabilities:{reviews:false,commitAncestry:false}};
 }
 export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=40,pageSize=20}={}){

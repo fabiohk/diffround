@@ -47,7 +47,10 @@ GitLab e não lê conexões, tokens ou marcações da sua fila real. Também é 
 abrir `demo.html` diretamente no navegador. Para reconstruí-lo a partir do
 código, use `npm run build`.
 
-- **Agora** mostra o que precisa de você, com retornos primeiro. **Pegar
+- **Agora** mostra o que precisa de você, com retornos primeiro. Seus próprios
+  PRs entram aqui quando o próximo passo é seu: conflito com a base, CI falhando,
+  pedido de mudanças no commit atual ou pronto pra merge. Os que esperam
+  revisão ficam em **Acompanhando**, com o motivo. **Pegar
   próximo** assume a próxima mudança da fila visível; a mudança vai para
   **Acompanhando**. **Devolver à fila** só desfaz essa marca local.
 - **Acompanhando** deixa visível o que está com o autor, suas mudanças e
@@ -143,8 +146,8 @@ ou passe `--input arquivo.json` a um comando de fila da CLI.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
-| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. CI não coletado. |
-| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Não infere histórico ou retorno. |
+| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. Nos seus PRs, também CI (checks e status) e conflito com a base. |
+| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Nos seus MRs, o estado de merge que o GitLab informa (conflito, aprovação, pedido de mudanças). Não infere histórico ou retorno. |
 | Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:pullrequest:bitbucket` e `read:user:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | Autor e revisores visíveis. Atribuição não prova que o PR ainda não foi revisado. Histórico, CI e retorno não confirmados. |
 
 Para um teste público de GitLab, use seu login em `--viewer`; para

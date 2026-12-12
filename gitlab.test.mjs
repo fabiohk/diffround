@@ -61,3 +61,12 @@ test('GitLab rejects unsafe project references and reports safe access/rate mess
     await assert.rejects(()=>adapter.read(),e=>e.kind===kind&&!e.message.includes('should not display'));
   }
 });
+test('GitLab merge status becomes the merge blocker of your own MR',async()=>{
+  const {gitlabMergeState}=await import('./connectors/gitlab.mjs');
+  assert.equal(gitlabMergeState({has_conflicts:true,detailed_merge_status:'mergeable'}),'conflict');
+  assert.equal(gitlabMergeState({detailed_merge_status:'mergeable'}),'ready');
+  assert.equal(gitlabMergeState({detailed_merge_status:'not_approved'}),'approvals');
+  assert.equal(gitlabMergeState({detailed_merge_status:'requested_changes'}),'changes');
+  assert.equal(gitlabMergeState({detailed_merge_status:'something_new'}),'unknown');
+  assert.equal(gitlabMergeState({}),'unknown');
+});
