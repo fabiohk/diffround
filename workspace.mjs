@@ -30,6 +30,35 @@ export function reviewFacts(pr, asOf) {
     watching:pr.reviewsComplete && pr.reviews.some(r=>r.actorType==='human' && r.state==='PENDING' && samePerson(r.by,pr.viewer))};
 }
 
+export const authorSteps={conflict:'Conflito com a base',ci:'CI falhou',changes:'Pediram mudanças',
+  ready:'Pronto pra merge',waiting:'Esperando revisão'};
+const joinNames=list=>list.length>1?list.slice(0,-1).join(', ')+' e '+list.at(-1):list[0]??'';
+// What blocks the merge of a PR the viewer wrote, and whether the next move is theirs.
+export function authorStep(p,f=reviewFacts(p,'')) {
+  if(!f.own||!f.open||p.draft!==false)return null;
+  const step=(kind,text)=>({kind,label:authorSteps[kind],text,yours:kind!=='waiting'});
+  if(p.merge==='conflict')return step('conflict','Tem conflito com a base. Atualize o branch para seguir.');
+  if(p.ci==='failed')return step('ci','O CI falhou no commit atual.');
+  const latest=new Map();
+  if(p.reviewsComplete)for(const r of matches(p.reviews,r=>r.actorType==='human'&&!samePerson(r.by,p.author)&&
+      ['APPROVED','CHANGES_REQUESTED','DISMISSED'].includes(r.state)))if(!latest.has(who(r.by)))latest.set(who(r.by),r);
+  const asked=[...latest.values()].filter(r=>r.state==='CHANGES_REQUESTED');
+  const atHead=asked.filter(r=>p.head&&r.commit===p.head);
+  if(atHead.length)return step('changes',joinNames(atHead.map(r=>r.by))+(atHead.length>1?' pediram':' pediu')+' mudanças no commit atual.');
+  if(asked.length)return step('waiting','Você enviou commits depois do pedido de mudanças de '+joinNames(asked.map(r=>r.by))+'. Falta nova revisão.');
+  if(p.merge==='changes')return step('changes','A origem diz que há pedido de mudanças.');
+  if(p.ci==='pending')return step('waiting','Esperando o CI terminar.');
+  const need=p.approvalsRequired??1, have=f.approvals?.length??0;
+  const approved=p.merge!=='approvals'&&!!f.approvals&&have>=need;
+  if(approved)return step('ready',p.ci==='passed'?'Aprovado e com CI verde: pronto pra merge.':'Aprovado. Confira o CI antes do merge.');
+  if(p.merge==='ready')return step('ready','A origem diz que o PR já pode entrar.');
+  if(f.approvals&&have)return step('waiting','Esperando aprovação: '+have+' de '+need+'.');
+  const earlier=[...latest.values()].filter(r=>r.state==='APPROVED');
+  if(earlier.length)return step('waiting','A aprovação de '+joinNames(earlier.map(r=>r.by))+' foi num commit anterior.');
+  const reviewed=p.reviewsComplete&&p.reviews.some(r=>r.actorType==='human'&&!samePerson(r.by,p.author));
+  return step('waiting',p.merge==='approvals'||reviewed?'Esperando aprovação.':'Esperando a primeira revisão.');
+}
+
 export function workspaceRows(data,{repo='',origin='',stack='',query='',effort='',stale=false,sort='priority',
   local={}}={}) {
   return getQueue(data,{repo,origin,stack,query}).map(p=>{
@@ -43,9 +72,11 @@ export function workspaceRows(data,{repo='',origin='',stack='',query='',effort='
     const active=!approved && f.open && p.draft!==true && !f.own && !!(mark.taken || f.last || f.watching);
     const eligible=f.open && p.draft===false && p.author && !f.own && !p.release;
     const pending=eligible && !approved && ((advanced && !mark.taken) || (!active && (p.lane==='first' || f.requested)));
-    return {...p,...f,key,taken:!!mark.taken,hidden:!!mark.hidden,decision,approved:!!approved,active,pending};
+    const step=authorStep(p,f);
+    return {...p,...f,...(step?{reason:step.text}:{}),key,step,yours:!!step?.yours,
+      taken:!!mark.taken,hidden:!!mark.hidden,decision,approved:!!approved,active,pending};
   }).filter(p=>(!effort||effort===p.effort)&&(!stale||p.age>=10)).sort((a,b)=>{
-    const urgency=p=>p.lane==='again'?0:p.requested?1:p.effort==='quick'?2:3;
+    const urgency=p=>p.lane==='again'?0:p.yours?1:p.requested?2:p.effort==='quick'?3:4;
     return sort==='oldest'?(b.age??-1)-(a.age??-1):
       sort==='newest'?(a.age??Infinity)-(b.age??Infinity):
       sort==='size'?(a.churn??Infinity)-(b.churn??Infinity):
@@ -110,13 +141,13 @@ export function agentBrief(pr,intent='review',guidance='') {
 
 export function inboxSection(p) {
   if(p.hidden)return 'archive';
-  if(p.pending)return 'now';
+  if(p.pending||p.yours)return 'now';
   if(p.active || (p.open && (p.own || (p.release && !p.approved))))return 'watch';
   return 'archive';
 }
 
 export function inboxGroup(p,section) {
-  if(section==='now')return p.lane==='again'?'returning':'first';
+  if(section==='now')return p.yours?'mine':p.lane==='again'?'returning':'first';
   if(section==='watch'){
     if(p.taken)return 'owned';
     if(p.lane==='author')return 'waiting';
@@ -130,6 +161,7 @@ export function inboxGroup(p,section) {
 }
 
 export function nextInboxChange(rows) {
-  return rows.find(p=>inboxSection(p)==='now'&&p.lane==='again') ??
-    rows.find(p=>inboxSection(p)==='now');
+  // Picking the next change starts a review, so the viewer's own PRs never come up here.
+  return rows.find(p=>inboxSection(p)==='now'&&!p.yours&&p.lane==='again') ??
+    rows.find(p=>inboxSection(p)==='now'&&!p.yours);
 }

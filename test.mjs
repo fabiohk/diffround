@@ -152,7 +152,7 @@ test('metrics count distinct reviews and CLI consumes the same queue, release an
 test('three inbox sections give each change exactly one place',()=>{
   const data=demoSnapshot(demo), rows=workspaceRows(data);
   for(const [id,section,group] of [[83,'now','returning'],[84,'now','first'],[16,'watch','waiting'],
-    [86,'watch','authored'],[90,'watch','release'],[14,'archive','approved']]){
+    [86,'now','mine'],[47,'now','mine'],[90,'watch','release'],[14,'archive','approved']]){
     const row=rows.find(p=>p.number===id);
     assert.equal(inboxSection(row),section);
     assert.equal(inboxGroup(row,section),group);

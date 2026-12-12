@@ -20,7 +20,7 @@ export const demo = {viewer:'dev-demo', asOf:'2026-12-08T12:00:00Z', prs:[
   pr(43, 'atlas/web', 'TypeScript', 'Carregar novas permissões sem recarregar a página', 15, {author:'rui',reviewers:['dev-demo'],size:{additions:242,deletions:76,files:10},reviews:[review('COMMENTED',{by:'bia'})]}),
   pr(14, 'atlas/infra', 'Terraform', 'Definir limites do job de limpeza', 8, {author:'bia',reviews:[review('APPROVED',{at:'2026-12-01T16:00:00Z'})]}),
   pr(63, 'atlas/api', 'Go', 'Carregar histórico de exportações por página', 20, {author:'lia',state:'MERGED',reviews:[review('APPROVED',{at:'2026-11-21T16:00:00Z'})]}),
-  pr(86, 'atlas/api', 'Go', 'Gerar CSV de conciliação por período', 2, {author:'dev-demo',reviews:[review('APPROVED',{by:'bia'})]}),
+  pr(86, 'atlas/api', 'Go', 'Gerar CSV de conciliação por período', 2, {author:'dev-demo',approvalsRequired:1,reviews:[review('APPROVED',{by:'bia'})]}),
   pr(47, 'atlas/web', 'TypeScript', 'Salvar filtros de conciliação', 9, {author:'dev-demo',reviews:[review('CHANGES_REQUESTED',{by:'rui',at:'2026-12-03T16:00:00Z'})]}),
   pr(12, 'atlas/infra', 'Terraform', 'Auditar acessos ao storage', 25, {author:'dev-demo',state:'MERGED',reviews:[review('APPROVED',{by:'lia',at:'2026-11-14T16:00:00Z'})]}),
   pr(90, 'atlas/api', 'Go', 'Release · Pagamentos 2026.12', 2, {base:'main',ci:'failed',approvalsRequired:1,

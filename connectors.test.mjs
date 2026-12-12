@@ -146,3 +146,37 @@ test('rate-limit messages say when a refresh can work again',async()=>{
     headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':reset}})});
   await assert.rejects(()=>limited.read(),e=>e.kind==='rate'&&/cerca de [45] minutos/.test(e.message));
 });
+test('your own PRs get CI and merge state; other PRs cost no extra reads',async()=>{
+  const {githubCiState,githubMergeState}=await import('./connectors/github.mjs');
+  const runs=(...list)=>({total_count:list.length,check_runs:list.map(([status,conclusion])=>({status,conclusion}))});
+  assert.equal(githubCiState(runs(['completed','success'],['completed','skipped']),{statuses:[]}),'passed');
+  assert.equal(githubCiState(runs(['completed','success']),{statuses:[{state:'failure'}]}),'failed');
+  assert.equal(githubCiState(runs(['in_progress',null]),{statuses:[]}),'pending');
+  assert.equal(githubCiState({total_count:3,check_runs:[{status:'completed',conclusion:'success'}]},{statuses:[]}),'unknown');
+  assert.equal(githubCiState(runs(),{statuses:[]}),'unknown');
+  assert.equal(githubMergeState({mergeable:false,mergeable_state:'dirty'}),'conflict');
+  assert.equal(githubMergeState({mergeable:true,mergeable_state:'clean'}),'ready');
+  assert.equal(githubMergeState({mergeable:null,mergeable_state:'unknown'}),'unknown');
+  assert.equal(githubMergeState({mergeable:true,mergeable_state:'blocked'}),'unknown');
+
+  const calls=[];
+  const own={...row(9),user:user('reviewer')};
+  const fetchImpl=async url=>{
+    const u=new URL(url);calls.push(u.pathname);
+    if(u.pathname==='/user')return reply(user('reviewer'));
+    if(u.pathname.endsWith('/pulls'))return reply([row(),own]);
+    if(u.pathname.endsWith('/reviews'))return reply([]);
+    if(u.pathname.endsWith('/pulls/9'))return reply({head:{sha:h},mergeable:false,mergeable_state:'dirty'});
+    if(u.pathname.endsWith('/check-runs'))return reply(runs(['completed','failure']));
+    if(u.pathname.endsWith('/status'))return reply({statuses:[]});
+    throw new Error('unexpected fixture route');
+  };
+  const data=normalizeSnapshot(await githubConnector({repos:['test-org/project'],token:'fake-token',fetchImpl}).read());
+  const [theirs,mine]=data.prs;
+  assert.equal(mine.merge,'conflict');assert.equal(mine.ci,'failed');
+  assert.equal(theirs.merge,'unknown');assert.equal(theirs.ci,'unknown');
+  assert.ok(!calls.some(path=>path.endsWith('/pulls/7')||path.includes('/commits/')&&!path.includes('/'+h+'/')));
+  assert.equal(calls.filter(path=>path.endsWith('/check-runs')).length,1);
+  const step=workspaceRows(data).find(p=>p.number===9).step;
+  assert.equal(step.kind,'conflict');
+});
