@@ -8,7 +8,20 @@ para um agente sem publicar comentários nem alterar o servidor Git.
 
 As imagens usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
 
-**O que pede você agora**, com os PRs que voltaram pra você primeiro:
+**O dashboard**: abrir um PR que voltou, pegar o próximo, ver o que está com o
+autor e montar o contexto pro agente.
+
+![Dashboard: da fila ao contexto pro agente](docs/demo/dashboard.gif)
+
+| Tema escuro | Celular |
+| --- | --- |
+| ![Dashboard no tema escuro](docs/demo/dashboard-dark.png) | ![Dashboard no celular](docs/demo/dashboard-phone.png) |
+
+**Contexto pro agente**: a instrução já vem com os limites de somente leitura.
+
+![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
+
+**Na CLI**, o mesmo que pede você agora, com os PRs que voltaram pra você primeiro:
 
 ![CLI: diffround inbox now e diffround list --lane again](docs/demo/cli-inbox.svg)
 
@@ -21,7 +34,9 @@ As imagens usam só os dados fictícios da demo embutida: nenhum token, conta ou
 ![CLI: diffround releases e diffround metrics](docs/demo/cli-releases.svg)
 
 Para gerar de novo depois de mudar a CLI, rode `npm run demo:cli`. O CI confere
-se as imagens batem com a saída atual.
+se as imagens batem com a saída atual. As imagens do dashboard são refeitas pelo
+workflow **Demos** a cada mudança na interface e entram na `main` sozinhas
+(`npm run demo:dashboard` gera localmente, com Playwright e ffmpeg).
 
 ## Dashboard
 
