@@ -38,6 +38,8 @@
     "discover.test.mjs",
     "agents.mjs",
     "agents.test.mjs",
+    "watch.mjs",
+    "watch.test.mjs",
     "queue-marks.mjs",
     "mcp.mjs",
     "mcp.test.mjs",

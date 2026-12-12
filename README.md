@@ -31,9 +31,10 @@ já vem com os limites de somente leitura.
 
 ![CLI: diffround inbox next e diffround explain next](docs/demo/cli-agent.svg)
 
-**O mesmo pela CLI**, com o comando pronto para o agente que você usa:
+**Pela CLI**, `watch` espera a próxima rodada e `open` entrega o comando
+pronto para o agente que você usa:
 
-![CLI: diffround open next --agent codex](docs/demo/cli-open.svg)
+![CLI: diffround watch --once e diffround open next --agent codex](docs/demo/cli-open.svg)
 
 **Releases e métricas** de PRs abertos e revisados:
 
@@ -232,6 +233,24 @@ diffround open atlas/api#83 --explain --json
 
 Sem `--agent`, `open` mostra os quatro. Nada é executado: a CLI só imprime o
 link e o comando.
+
+### Esperar a próxima rodada
+
+`diffround watch` fica de olho nas origens conectadas e avisa quando algo
+entra em **Agora**: um PR que voltou com commit novo, um pedido de revisão novo
+ou um PR seu que precisa de você. Cada mudança aparece uma vez por commit.
+
+```sh
+diffround watch                      # mostra o que já espera e avisa as próximas
+diffround watch --new --interval 5m  # só o que chegar daqui pra frente
+diffround watch --once --reviews --json --timeout 30m
+```
+
+Com `--once`, o comando termina na primeira rodada, o que serve pra um agente:
+peça pra ele rodar `diffround watch --once --reviews --json`, revisar o que
+voltar seguindo o campo `brief` e marcar com `diffround inbox take <id>`, como
+o **Pegar próximo** do dashboard. Sem novidade até o `--timeout`, sai com
+código 2. Pelo MCP, a ferramenta `wait_for_review_round` faz o mesmo.
 
 O [MCP opcional](HARNESS.md) usa stdio, sem porta extra: Claude Desktop, Claude
 Code, Codex e OpenCode podem consultar fila e contexto. O servidor não executa

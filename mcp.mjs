@@ -3,6 +3,7 @@ import pkg from './package.json' with {type:'json'};
 import { exportContext } from './context.mjs';
 import { identityKey } from './sources.mjs';
 import { workspaceRows, inboxSection, nextInboxChange, agentBrief } from './workspace.mjs';
+import { watchRounds } from './watch.mjs';
 
 export const MCP_VERSIONS=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
 export const MAX_MCP_LINE=64*1024;
@@ -17,7 +18,12 @@ const tools=[
     inputSchema:schema({section:{type:'string',enum:sections,default:'now'},offset:{type:'integer',minimum:0,maximum:10000,default:0},
       limit:{type:'integer',minimum:1,maximum:50,default:20}}),annotations},
   {name:'review_context',description:'Read context for the chosen change ID, or use next. Does not run reviews or modify anything.',
-    inputSchema:schema({id:{type:'string',minLength:1,maxLength:600},mode:{type:'string',enum:['review','explain']}},['id']),annotations}
+    inputSchema:schema({id:{type:'string',minLength:1,maxLength:600},mode:{type:'string',enum:['review','explain']}},['id']),annotations},
+  {name:'wait_for_review_round',description:'Wait until a change in the local inbox asks for the viewer (a new commit after their review, '+
+    'a new review request, or with reviewsOnly false their own PR needing them), then return it with a suggested read-only review prompt. '+
+    'Returns at once if one is already waiting. Pass the round tokens you already handled in skip. Returns status timeout when nothing arrives in time. Does not modify anything.',
+    inputSchema:schema({timeoutSeconds:{type:'integer',minimum:1,maximum:600,default:240},reviewsOnly:{type:'boolean',default:true},
+      skip:{type:'array',items:{type:'string',maxLength:700},maxItems:100,default:[]}}),annotations:{...annotations,idempotentHint:false}}
 ];
 const argsAllowed=(args,keys)=>obj(args)&&Object.keys(args).every(k=>keys.includes(k));
 const integer=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
@@ -46,6 +52,23 @@ async function* lines(input) {
     }
   }
   if(oversize||bytes)yield null;
+}
+
+async function waitForRound(args,readSource,readPrompts,readLocalMarks,intervalMs,signal){
+  if(!argsAllowed(args,['timeoutSeconds','reviewsOnly','skip']))return toolError('Argumentos inválidos para wait_for_review_round.');
+  const {timeoutSeconds=240,reviewsOnly=true,skip=[]}=args;
+  if(!integer(timeoutSeconds,1,600)||typeof reviewsOnly!=='boolean'||!Array.isArray(skip)||skip.length>100||
+     skip.some(t=>typeof t!=='string'||t.length>700))
+    return toolError('Use timeoutSeconds de 1 a 600, reviewsOnly verdadeiro ou falso e até 100 tokens em skip.');
+  let failed=false;
+  const result=await watchRounds({intervalMs,timeoutMs:timeoutSeconds*1000,once:true,reviews:reviewsOnly,skip,signal,
+    read:async()=>{const data=await readSource();return workspaceRows(data,{local:await readLocalMarks?.(data)});},
+    onError:()=>{failed=true;}});
+  if(result.status!=='round')return payload({schemaVersion:1,status:result.status,...(failed?{note:'Uma ou mais leituras da fonte falharam enquanto esperava.'}:{})});
+  const {token,group,p}=result.round;
+  const prompts=group==='mine'?null:await readPrompts?.();
+  return payload({schemaVersion:1,status:'round',round:token,id:p.key,group,title:p.title,reason:p.reason??null,ci:p.ci,
+    ...(group==='mine'?{authorStep:{kind:p.step.kind,text:p.step.text}}:{suggestedPrompt:agentBrief(p,'review',prompts?.review??'')})});
 }
 
 async function runTool(name,args,readSource,readPrompts,readLocalMarks) {
@@ -81,7 +104,7 @@ async function runTool(name,args,readSource,readPrompts,readLocalMarks) {
   return payload(context);
 }
 
-export async function serveMcp({readSource,readPrompts,readLocalMarks,input=process.stdin,output=process.stdout}) {
+export async function serveMcp({readSource,readPrompts,readLocalMarks,input=process.stdin,output=process.stdout,waitIntervalMs=60_000}) {
   if(typeof readSource!=='function')throw new TypeError('Uma fonte somente leitura é necessária.');
   let phase='new';
   const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -92,6 +115,8 @@ export async function serveMcp({readSource,readPrompts,readLocalMarks,input=proc
     output.write(line+'\n',error=>error?reject(error):resolve());
   });
   const fail=(id,code,message)=>write({id,error:{code,message}});
+  // Waiting runs beside the other requests, so pings and reads keep answering; closing the input ends every wait.
+  const stop=new AbortController(),waits=new Set();
   for await(const frame of lines(input)){
     let msg;
     try {
@@ -134,9 +159,18 @@ export async function serveMcp({readSource,readPrompts,readLocalMarks,input=proc
     if(!obj(msg.params)||!tools.some(t=>t.name===name)){
       await fail(id,-32602,'Unknown or missing tool');continue;
     }
+    const args=Object.hasOwn(msg.params,'arguments')?msg.params.arguments:{};
+    if(name==='wait_for_review_round'){
+      const wait=waitForRound(args,readSource,readPrompts,readLocalMarks,waitIntervalMs,stop.signal)
+        .catch(()=>toolError('Não foi possível ler a fonte de revisão local.'))
+        .then(result=>stop.signal.aborted?null:write({id,result})).catch(()=>{}).finally(()=>waits.delete(wait));
+      waits.add(wait);continue;
+    }
     let result;
-    try { result=await runTool(name,Object.hasOwn(msg.params,'arguments')?msg.params.arguments:{},readSource,readPrompts,readLocalMarks); }
+    try { result=await runTool(name,args,readSource,readPrompts,readLocalMarks); }
     catch {result=toolError('Não foi possível ler a fonte de revisão local.');}
     await write({id,result});
   }
+  stop.abort();
+  await Promise.all(waits);
 }
