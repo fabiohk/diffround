@@ -8,6 +8,8 @@ export const lanes = {
 const submitted = new Set(['APPROVED', 'COMMENTED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const actor = x => String(x ?? '').trim().toLowerCase();
 const stamp = x => Number.isFinite(Date.parse(x)) ? Date.parse(x) : 0;
+// Providers rarely report when a PR left draft; creation time is the honest fallback.
+export const readySince = pr => stamp(pr.readyAt) || stamp(pr.createdAt);
 
 const humanReviews = pr => (pr.reviews ?? []).filter(r => r.actorType === 'human' && actor(r.by) &&
   actor(r.by) !== actor(pr.author) && submitted.has(r.state));
@@ -47,5 +49,5 @@ export function getQueue(data, {repo='', stack='', lane='', query='', origin=''}
     (!origin || pr.instance === origin) && (!repo || pr.repo === repo) && (!stack || pr.stack === stack) &&
     (!lane || pr.lane === lane) &&
     (!needle || `${pr.repo} #${pr.number} ${pr.title} ${pr.stack} ${pr.author} ${pr.authorLabel??''}`.toLowerCase().includes(needle))
-  ).sort((a,b) => (stamp(a.readyAt) || Infinity) - (stamp(b.readyAt) || Infinity) || a.repo.localeCompare(b.repo) || a.number - b.number || (a.instance ?? '').localeCompare(b.instance ?? ''));
+  ).sort((a,b) => (readySince(a) || Infinity) - (readySince(b) || Infinity) || a.repo.localeCompare(b.repo) || a.number - b.number || (a.instance ?? '').localeCompare(b.instance ?? ''));
 }

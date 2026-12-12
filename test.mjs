@@ -171,3 +171,13 @@ test('CLI inbox next aligns with the dashboard and does not set local progress',
   assert.equal(out('next','--repo','nada'),null);
   assert.ok(out('watch').some(p=>p.identity.id==='90'));
 });
+test('live sources without readyAt still get an age, stale flag and oldest-first order',()=>{
+  const live=demoSnapshot({...demo,prs:demo.prs.map(p=>({...p,readyAt:'',createdAt:p.readyAt}))});
+  const rows=workspaceRows(live,{sort:'oldest'});
+  const original=workspaceRows(demoSnapshot(demo),{sort:'oldest'});
+  assert.deepEqual(rows.map(p=>[p.number,p.age]),original.map(p=>[p.number,p.age]));
+  assert.ok(rows.every(p=>Number.isInteger(p.age)));
+  assert.deepEqual(getQueue(live).map(p=>p.number),getQueue(demoSnapshot(demo)).map(p=>p.number));
+  const unknown=demoSnapshot({...demo,prs:demo.prs.map(p=>({...p,readyAt:'',createdAt:''}))});
+  assert.ok(workspaceRows(unknown).every(p=>p.age===null));
+});

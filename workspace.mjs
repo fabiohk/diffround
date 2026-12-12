@@ -1,4 +1,4 @@
-import { getQueue, latestReview } from './engine.mjs';
+import { getQueue, latestReview, readySince } from './engine.mjs';
 import { identityKey } from './sources.mjs';
 
 export const views = {
@@ -17,7 +17,8 @@ export function reviewFacts(pr, asOf) {
     if(!byPerson.has(who(r.by))) byPerson.set(who(r.by),r);
   }
   const approvals = pr.reviewsComplete ? [...byPerson.values()].filter(r=>pr.head && r.commit===pr.head && r.state==='APPROVED') : null;
-  const age = pr.readyAt ? Math.max(0,Math.floor((time(asOf)-time(pr.readyAt))/86400000)) : null;
+  const since = readySince(pr);
+  const age = since ? Math.max(0,Math.floor((time(asOf)-since)/86400000)) : null;
   const churn = pr.size ? pr.size.additions + pr.size.deletions : null;
   const effort = pr.ci==='failed' || (churn!==null && (churn>=280 || pr.size.files>=8))?'attention':
     churn===null?'unknown':churn<=90 && pr.size.files<=4?'quick':'normal';
