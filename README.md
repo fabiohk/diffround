@@ -4,6 +4,25 @@ Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem as mesmas
 origens e compartilham a fila local. Escolha o que revisar, acompanhe o que voltou e prepare o contexto
 para um agente sem publicar comentários nem alterar o servidor Git.
 
+## Veja funcionando
+
+As imagens usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
+
+**O que pede você agora**, com os PRs que voltaram pra você primeiro:
+
+![CLI: diffround inbox now e diffround list --lane again](docs/demo/cli-inbox.svg)
+
+**A próxima rodada pronta para um agente**, em modo somente leitura:
+
+![CLI: diffround inbox next e diffround explain next](docs/demo/cli-agent.svg)
+
+**Releases e métricas** de PRs abertos e revisados:
+
+![CLI: diffround releases e diffround metrics](docs/demo/cli-releases.svg)
+
+Para gerar de novo depois de mudar a CLI, rode `npm run demo:cli`. O CI confere
+se as imagens batem com a saída atual.
+
 ## Dashboard
 
 Para experimentar sem conta, execute `node cli.mjs serve --demo`
