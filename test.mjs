@@ -47,7 +47,7 @@ test('the built dashboard runs as one bundle and includes all workspace views',(
   assert.doesNotMatch(html, /<script[^>]*src\s*=|<link[^>]*href\s*=/i);
   assert.doesNotThrow(()=>new Script(script));
   assert.match(html,/Cobertura da release/);
-  assert.match(html,/Como funciona/);
+  assert.match(html,/Troféus/);
   assert.match(html,/Pegar próximo/);
   assert.doesNotMatch(html,/<button[^>]*>Métricas|Registrar aprovação local/);
 });

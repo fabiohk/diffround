@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
+import {mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {githubConnector,githubRepositoryList,githubCredential} from './connectors/github.mjs';
 import {createDashboardServer} from './dashboard.mjs';
 import {normalizeSnapshot} from './sources.mjs';
@@ -93,7 +96,7 @@ test('dashboard serves local same-origin reads, collapses refreshes, and does no
   const html=await readFile(new URL('demo.html',import.meta.url),'utf8');
   const {connector}=fixture();
   let calls=0,time=0,fail=false;
-  const server=createDashboardServer({connector:{id:'github',read:()=>{calls++;if(fail)throw new Error('upstream secret');return connector.read();}},html,now:()=>time});
+  const server=createDashboardServer({connector:{id:'github',read:()=>{calls++;if(fail)throw new Error('upstream secret');return connector.read();}},html,now:()=>time,queueOptions:{dir:join(mkdtempSync(join(tmpdir(),'dr-q-')),'queue')}});
   await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve);});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin='http://127.0.0.1:'+server.address().port;

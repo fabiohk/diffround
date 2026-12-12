@@ -7,6 +7,7 @@ import { lanes, getQueue } from './engine.mjs';
 import { exportContext } from './context.mjs';
 import { agentTargets, agentFolder, agentLaunch } from './agents.mjs';
 import { watchRounds, watchDuration, watchLabels } from './watch.mjs';
+import { recordTrophies, trophyStatus } from './trophy-store.mjs';
 import { agentBrief, activityMetrics, inboxSection, inView, nextInboxChange, releaseChecklist, workspaceRows } from './workspace.mjs';
 import { providerFlags, selectConnectors, validateProjectRefs } from './connectors/index.mjs';
 import { serveDashboard } from './dashboard.mjs';
@@ -15,7 +16,7 @@ import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
 const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
-const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]\n     node cli.mjs watch [--once] [--new] [--reviews] [--interval 2m] [--timeout 30m] [--repo projeto] [--json]' + localHelp + githubHelp;
+const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]\n     node cli.mjs watch [--once] [--new] [--reviews] [--interval 2m] [--timeout 30m] [--repo projeto] [--json]\n     node cli.mjs trophies [--json]' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
 let connection=null;
 try {
@@ -27,6 +28,15 @@ try {
   if (rawValues.help) console.log(help);
   else if (['connect','connections','disconnect','discover'].includes(cmd)) await manageConnections(positionals,rawValues);
   else if(cmd==='prompt') await managePrompt(positionals,rawValues);
+  else if(cmd==='trophies'){
+      if(positionals.length!==1||Object.keys(rawValues).some(key=>key!=='json'))throw new Error(help);
+      const list=await trophyStatus();
+      const won=list.filter(t=>t.unlocked).length;
+      console.log(rawValues.json?JSON.stringify({unlocked:won,total:list.length,trophies:list},null,2):
+        'Troféus · '+won+' de '+list.length+'\n'+list.map(t=>'\n'+(t.unlocked?'★ ':'☆ ')+t.name+'  '+(t.unlocked?'conquistado em '+
+          new Date(t.at).toLocaleDateString('pt-BR'):t.goal>1?t.value+' de '+t.goal:'ainda não')+'\n  '+t.description).join('\n')+
+        '\n\nContados só neste computador, a partir da sua fila conectada.');
+  }
   else {
     if(rawValues.check||rawValues.file!==undefined||cmd!=='open'&&(rawValues.agent!==undefined||rawValues.dir!==undefined||rawValues.explain)||
       cmd!=='watch'&&['once','new','reviews','interval','timeout'].some(k=>rawValues[k]!==undefined))throw new Error(help);
@@ -98,7 +108,11 @@ try {
       if(!values.json)console.error('Esperando a próxima rodada de revisão'+(values.new?'':', começando pelo que já está em Agora')+
         '. Confere a cada '+minutes(intervalMs)+'. Ctrl+C para parar.');
       const result=await watchRounds({intervalMs,timeoutMs,once:values.once,fresh:values.new,reviews:values.reviews,signal:controller.signal,
-        read:async()=>{const data=await loadSource(values.input);return workspaceRows(data,{repo:values.repo,local:await localMarks(data)});},
+        read:async()=>{
+          const data=await loadSource(values.input),local=await localMarks(data);
+          if(connection)for(const t of await recordTrophies({rows:workspaceRows(data,{local})}))console.error('Troféu conquistado: '+t.name+'.');
+          return workspaceRows(data,{repo:values.repo,local});
+        },
         onError:(error,failures)=>console.error((values.json?'':'Não consegui ler as origens agora ('+failures+'ª vez seguida). Tento de novo em instantes. ')+
           (error?.message??error)),
         onRound:({token,group,p})=>{
@@ -129,14 +143,18 @@ try {
         if(!row)throw new Error('Nenhuma mudança corresponde a esse ID.');
         if(section==='take'&&!(row.taken||row.pending&&!row.hidden))throw new Error('A revisão não está disponível na fila Agora.');
         const [prop,value]=markActions[section];
+        const unlocked=section==='take'&&!row.taken?await recordTrophies({rows,took:row}):[];
         await setQueueMark(row,prop,value);
+        if(!values.json)for(const t of unlocked)console.error('Troféu conquistado: '+t.name+'. '+t.description);
         console.log(values.json?JSON.stringify({id:row.key,action:section}):row.key+' · '+{
           take:'Em acompanhamento',return:'Devolvida',hide:'Ocultada',restore:'Restaurada'}[section]);
       }else if(section==='next'){
+        if(connection)await recordTrophies({rows});
         const next=nextInboxChange(rows);
         console.log(values.json?JSON.stringify(next?exportContext(data,next):null,null,2):
           next?identityKey(next.identity)+'  '+next.title:'Nada para revisar.');
       }else{
+        if(connection)await recordTrophies({rows});
         const selected=rows.filter(p=>inboxSection(p)===section);
         console.log(values.json?JSON.stringify(selected.map(p=>({identity:p.identity,title:p.title,section,ci:p.ci,
           ...(p.step?{authorStep:{kind:p.step.kind,yours:p.step.yours,text:p.step.text}}:{})})),null,2):

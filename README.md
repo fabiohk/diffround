@@ -23,6 +23,11 @@ já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
 
+**Troféus**: conquistas contadas só no seu computador, como revisar em menos
+de 1 hora um PR que voltou.
+
+![Dashboard: troféus](docs/demo/dashboard-trophies.png)
+
 **Na CLI**, o mesmo que pede você agora, com os PRs que voltaram pra você primeiro:
 
 ![CLI: diffround inbox now e diffround list --lane again](docs/demo/cli-inbox.svg)
@@ -69,8 +74,8 @@ código, use `npm run build`.
   agente (veja [Abrir no agente](#abrir-no-agente)).
 - **Simular novo commit** faz `atlas/infra #16` voltar na demo. Para testar
   dados próprios, use **Fonte de dados → Abrir snapshot JSON**.
-- **Como funciona** mostra a arquitetura também descrita em
-  [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Troféus** mostra suas conquistas, contadas só no seu computador (veja
+  [Troféus](#troféus)). A arquitetura está em [ARCHITECTURE.md](ARCHITECTURE.md).
 
 A demo persiste ações no navegador, separadas da fila conectada. Snapshots importados
 são lidos na memória da aba. A exportação em **Fonte de dados** contém o
@@ -256,6 +261,23 @@ O [MCP opcional](HARNESS.md) usa stdio, sem porta extra: Claude Desktop, Claude
 Code, Codex e OpenCode podem consultar fila e contexto. O servidor não executa
 agentes nem envia alterações aos provedores. Modelos usados pelo harness
 podem rodar na nuvem; selecione o que compartilhar de repos privados.
+
+## Troféus
+
+Cinco conquistas, contadas só no seu computador a partir do que o DiffRound já
+vê. Nada é publicado nem enviado aos provedores.
+
+| Troféu | Como conquistar |
+| --- | --- |
+| Primeira rodada | Começar a primeira revisão pelo DiffRound (**Iniciar revisão**, **Pegar próximo** ou `diffround inbox take`). |
+| Volta rápida | Começar a revisão de um PR que voltou em menos de 1 hora depois que ele apareceu no Agora. |
+| Fila zerada | Deixar o Agora sem nenhuma revisão esperando, depois de revisar algo por aqui. |
+| Sequência | Revisar em 5 dias úteis seguidos. Fim de semana não conta nem quebra a sequência. |
+| Desbloqueador | Aprovar 10 PRs de outras pessoas, pelo que o provedor mostra. |
+
+No dashboard conectado, os troféus ficam em `trophies.json`, na pasta de
+configuração do DiffRound, e a CLI soma no mesmo arquivo. Veja com
+`diffround trophies` (ou `--json`). Na demo, ficam só no navegador.
 
 ## Snapshot v1
 

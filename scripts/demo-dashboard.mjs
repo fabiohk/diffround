@@ -52,8 +52,13 @@ try {
     await page.locator('[data-action="packet"]').first().click();
     await page.locator('#agent-folder').fill('/home/voce/code/api'); await settle(page);
     await page.screenshot({ path: join(out, 'dashboard-agent.png') });
+    await page.keyboard.press('Escape');
+    // Starting the review that came back unlocks the first trophies.
+    await page.locator('#inspector [data-action="take"]').first().click(); await settle(page);
+    await page.locator('#trophies').click(); await settle(page);
+    await page.screenshot({ path: join(out, 'dashboard-trophies.png') });
     await context.close();
-    console.log('docs/demo/dashboard.png\ndocs/demo/dashboard-agent.png');
+    console.log('docs/demo/dashboard.png\ndocs/demo/dashboard-agent.png\ndocs/demo/dashboard-trophies.png');
   }
   {
     const { context, page } = await open({ colorScheme: 'dark' });
