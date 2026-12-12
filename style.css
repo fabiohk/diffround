@@ -72,7 +72,7 @@ select{padding:4px;background:var(--panel);border:1px solid var(--line);border-r
 .entry-meta b{font-weight:680;color:#385473;overflow-wrap:anywhere}
 .delta{font:700 .72rem ui-monospace,monospace;white-space:nowrap;background:#dceaff;color:#24528a;border-radius:4px;padding:4px 5px}
 .entry-tail{display:grid;justify-items:end;gap:5px;color:var(--muted);font-size:.73rem}
-.entry-tail .bad{color:var(--fail);font-weight:700}
+.entry-tail .bad{color:var(--fail);font-weight:700}.entry-tail .ok{color:var(--ok);font-weight:700}
 .inspector{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 4px #203d5b0a;position:sticky;top:13px;overflow:hidden}
 .inspector-top{background:var(--navy);color:white;padding:17px 18px 16px}
 .inspector-top .eyebrow{color:var(--lime)}

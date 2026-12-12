@@ -52,3 +52,10 @@ test('taking the next change never picks your own PR', () => {
   const p = row({merge:'conflict'});
   assert.equal(nextInboxChange([p]), undefined);
 });
+
+test('the dashboard has a place for every inbox group', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const app = await readFile(new URL('./app.js', import.meta.url), 'utf8');
+  for (const group of ['returning','mine','first','owned','waiting','authored','release','reviewing','approved','hidden','outside'])
+    assert.match(app, new RegExp("\\['" + group + "',"), group);
+});
