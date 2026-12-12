@@ -1,3 +1,4 @@
+import { setting, settingName } from '../settings.mjs';
 import { retryHint } from './rate-limit.mjs';
 const host='gitlab.com';
 const endpoint='https://'+host+'/api/v4';
@@ -25,8 +26,8 @@ export async function gitlabCredential({publicOnly=false,viewer='',env=process.e
     return {token:'',publicViewer:viewer};
   }
   if(viewer)throw new Error('--viewer só é usado com --public. Com credencial, a identidade vem do GitLab.');
-  const token=env.REVIEWBATON_GITLAB_TOKEN?.trim();
-  if(!token)throw new GitlabSourceError('auth','Configure REVIEWBATON_GITLAB_TOKEN no terminal com a permissão read_api do GitLab.');
+  const token=setting('GITLAB_TOKEN',env)?.trim();
+  if(!token)throw new GitlabSourceError('auth','Configure '+settingName('GITLAB_TOKEN',env)+' no terminal com a permissão read_api do GitLab.');
   return {token,publicViewer:''};
 }
 function ciState(head,pipeline){
@@ -63,7 +64,7 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
     return new GitlabSourceError('upstream','O GitLab não respondeu como esperado. Tente atualizar novamente.');
   }
   async function get(path,signal){
-    const headers={'Accept':'application/json','User-Agent':'ReviewBaton'};
+    const headers={'Accept':'application/json','User-Agent':'DiffRound'};
     if(token)headers['PRIVATE-TOKEN']=token;
     let response;
     try{

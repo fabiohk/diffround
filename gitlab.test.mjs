@@ -41,7 +41,7 @@ test('GitLab reads bounded MRs, maps explicit review requests and never invents 
   assert.doesNotMatch(JSON.stringify(raw),/test-gitlab-secret|not part of normalized payload/);
 });
 test('GitLab public mode never consults token or user endpoint, and warns about partial lists',async()=>{
-  const credentials=await gitlabCredential({publicOnly:true,viewer:'guest',env:{REVIEWBATON_GITLAB_TOKEN:'never-use'}});
+  const credentials=await gitlabCredential({publicOnly:true,viewer:'guest',env:{DIFFROUND_GITLAB_TOKEN:'never-use'}});
   assert.deepEqual(credentials,{token:'',publicViewer:'guest'});
   const adapter=gitlabConnector({repos:['a/b'],...credentials,maxOpen:1,fetchImpl:async(raw,opts)=>{
     assert.ok(raw.includes('/merge_requests?'));assert.equal(opts.headers['PRIVATE-TOKEN'],undefined);

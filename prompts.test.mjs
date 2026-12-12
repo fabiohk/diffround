@@ -9,20 +9,20 @@ import { agentBrief } from './workspace.mjs';
 
 const defaults={review:'',explain:''};
 async function dir(t){
-  const d=await mkdtemp(join(tmpdir(),'review-baton-prompts-'));
+  const d=await mkdtemp(join(tmpdir(),'diffround-prompts-'));
   t.after(()=>rm(d,{recursive:true,force:true}));
   return d;
 }
 
 test('reads defaults, writes private preferences, and removes overrides with empty values',async t=>{
-  const d=await dir(t),env={REVIEWBATON_CONFIG_DIR:join(d,'nested')};
-  const file=join(env.REVIEWBATON_CONFIG_DIR,'prompts.json');
+  const d=await dir(t),env={DIFFROUND_CONFIG_DIR:join(d,'nested')};
+  const file=join(env.DIFFROUND_CONFIG_DIR,'prompts.json');
   assert.deepEqual(await readPrompts({env}),defaults);
   assert.deepEqual(await writePrompts({review:'  Foco em testes.\r\nListe lacunas. ',explain:'  Resuma o impacto.  '},{env}),
     {review:'Foco em testes.\nListe lacunas.',explain:'Resuma o impacto.'});
   assert.deepEqual(await readPrompts({file}),{review:'Foco em testes.\nListe lacunas.',explain:'Resuma o impacto.'});
   if(process.platform!=='win32')assert.equal((await stat(file)).mode&0o777,0o600);
-  assert.deepEqual(await readdir(env.REVIEWBATON_CONFIG_DIR),['prompts.json']);
+  assert.deepEqual(await readdir(env.DIFFROUND_CONFIG_DIR),['prompts.json']);
   await writePrompts(defaults,{env});
   assert.deepEqual(await readPrompts({env}),defaults);
 });
@@ -35,7 +35,7 @@ test('rejects bad shapes, excess, control text, and recognizable secrets before 
     await assert.rejects(writePrompts(value,{file}),TypeError);
   }
   assert.deepEqual(await readdir(d),[]);
-  await assert.rejects(readPrompts({env:{REVIEWBATON_CONFIG_DIR:'relative'}}),TypeError);
+  await assert.rejects(readPrompts({env:{DIFFROUND_CONFIG_DIR:'relative'}}),TypeError);
 });
 
 test('does not read an unsafe, symlinked or corrupt local file',async t=>{
@@ -79,12 +79,12 @@ test('dashboard only reads/writes prompt settings with loopback same-origin JSON
   await new Promise((ok,bad)=>{server.once('error',bad);server.listen(0,'127.0.0.1',ok);});
   t.after(()=>new Promise(ok=>{server.closeAllConnections();server.close(ok);}));
   const origin='http://127.0.0.1:'+server.address().port;
-  const headers={Origin:origin,'X-ReviewBaton-Request':'1'};
+  const headers={Origin:origin,'X-DiffRound-Request':'1'};
   const read=(extra={})=>fetch(origin+'/api/prompts/read',{method:'POST',headers:{...headers,...extra}});
   const write=(body,extra={})=>fetch(origin+'/api/prompts/write',{method:'POST',
     headers:{...headers,'Content-Type':'application/json',...extra},body});
   assert.deepEqual((await (await read()).json()).prompts,defaults);
-  for(const extra of [{Origin:'https://example.test'},{'X-ReviewBaton-Request':'0'},{'Sec-Fetch-Site':'cross-site'}]){
+  for(const extra of [{Origin:'https://example.test'},{'X-DiffRound-Request':'0'},{'Sec-Fetch-Site':'cross-site'}]){
     assert.equal((await write(JSON.stringify({review:'alterar',explain:''}),extra)).status,403);
     assert.equal((await read(extra)).status,403);
   }

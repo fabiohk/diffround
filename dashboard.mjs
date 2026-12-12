@@ -27,7 +27,7 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Dashboard não foi compilado.');
   const jsHash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
-  const page=offlineDemo?html:html.replace('</head>','<meta name="reviewbaton-local" content="enabled">\n</head>');
+  const page=offlineDemo?html:html.replace('</head>','<meta name="diffround-local" content="enabled">\n</head>');
   let shared=null,cached=null,cachedNormalized=null,cachedAt=0;
   const originFor=req=>'http://'+req.headers.host;
   const headers={
@@ -52,7 +52,7 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
       reply(res,404,{error:'Página não encontrada.'});return;
     }
     // Strict same-origin local UI only; no cross-origin headers are returned.
-    if(req.headers.origin!==originFor(req)||req.headers['x-reviewbaton-request']!=='1'||
+    if(req.headers.origin!==originFor(req)||req.headers['x-diffround-request']!=='1'||
        (req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')||
        req.headers['transfer-encoding']){
       req.resume();reply(res,403,{error:'Atualização aceita somente pela interface local.'});return;

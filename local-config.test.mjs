@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
@@ -69,8 +69,8 @@ globalThis.fetch=async (input,options)=>{
  return ok({},500);
 };
 `);
-  const env={...process.env,REVIEWBATON_CONFIG_DIR:dir,REVIEWBATON_GITHUB_TOKEN:'fake-gh',
-    REVIEWBATON_GITLAB_TOKEN:'fake-gl',REVIEWBATON_BITBUCKET_TOKEN:'fake-bb',REVIEWBATON_BITBUCKET_EMAIL:''};
+  const env={...process.env,DIFFROUND_CONFIG_DIR:dir,DIFFROUND_GITHUB_TOKEN:'fake-gh',
+    DIFFROUND_GITLAB_TOKEN:'fake-gl',DIFFROUND_BITBUCKET_TOKEN:'fake-bb',DIFFROUND_BITBUCKET_EMAIL:''};
   const cli=(...args)=>run(process.execPath,['--import',fake,join(root,'cli.mjs'),...args],{env});
   for(const [id,ref] of [['github','org/repo'],['gitlab','team/project'],['bitbucket','work/repo']])await cli('connect',id,ref);
   const status=JSON.parse((await cli('connections','--check','--json')).stdout);
@@ -96,7 +96,7 @@ test('dashboard uses private cross-process marks and refuses a cross-origin or u
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   const call=(path,value,originOverride=origin)=>fetch(origin+path,{method:'POST',
-    headers:{Origin:originOverride,'X-ReviewBaton-Request':'1',...(value?{'Content-Type':'application/json'}:{})},
+    headers:{Origin:originOverride,'X-DiffRound-Request':'1',...(value?{'Content-Type':'application/json'}:{})},
     ...(value?{body:JSON.stringify(value)}:{})});
   const mutation={id:row.key,mark:'taken',value:true};
   assert.equal((await call('/api/queue/write',mutation,'https://example.org')).status,403);
@@ -147,4 +147,29 @@ test('serve --demo opens the static dashboard without reading the connected prof
   }
   await assert.rejects(run(process.execPath,['cli.mjs','serve','--demo','--github','o/r'],{cwd:root,env}),
     /--demo não pode ser combinado/);
+});
+
+test('DIFFROUND_* settings win and the pre-rename names and profile still work',async t=>{
+  const { setting, settingName } = await import('./settings.mjs');
+  const { configDirectory } = await import('./local-config.mjs');
+  assert.equal(setting('GITHUB_TOKEN',{DIFFROUND_GITHUB_TOKEN:'new',REVIEWBATON_GITHUB_TOKEN:'old'}),'new');
+  assert.equal(setting('GITHUB_TOKEN',{REVIEWBATON_GITHUB_TOKEN:'old'}),'old');
+  assert.equal(setting('GITHUB_TOKEN',{DIFFROUND_GITHUB_TOKEN:'',REVIEWBATON_GITHUB_TOKEN:'old'}),'');
+  assert.equal(setting('GITHUB_TOKEN',{}),undefined);
+  assert.equal(settingName('CONFIG_DIR',{REVIEWBATON_CONFIG_DIR:'/x'}),'REVIEWBATON_CONFIG_DIR');
+  assert.equal(settingName('CONFIG_DIR',{}),'DIFFROUND_CONFIG_DIR');
+
+  assert.equal(configDirectory({DIFFROUND_CONFIG_DIR:'/a',REVIEWBATON_CONFIG_DIR:'/b'}),'/a');
+  assert.equal(configDirectory({REVIEWBATON_CONFIG_DIR:'/b'}),'/b');
+  assert.throws(()=>configDirectory({REVIEWBATON_CONFIG_DIR:'relative'}),/REVIEWBATON_CONFIG_DIR deve ser um caminho absoluto/);
+
+  const home=await mkdtemp(join(tmpdir(),'diffround-home-'));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const env={XDG_CONFIG_HOME:join(home,'.config')};
+  assert.equal(configDirectory(env,'linux',home),join(home,'.config','diffround'));
+  await mkdir(join(home,'.config','review-baton'),{recursive:true});
+  assert.equal(configDirectory(env,'linux',home),join(home,'.config','review-baton'));
+  await mkdir(join(home,'.config','diffround'));
+  assert.equal(configDirectory(env,'linux',home),join(home,'.config','diffround'));
+  assert.equal(configDirectory({APPDATA:'C:\\Users\\x\\AppData\\Roaming'},'win32',home,()=>false).endsWith('diffround'),true);
 });

@@ -30,9 +30,11 @@ const uiGroups={
   archive:[['approved','Você aprovou'],['hidden','Ocultos por você'],['outside','Sem ação sua']]
 };
 const uiMedium=()=>matchMedia('(max-width: 860px)').matches;
-const uiStore='reviewbaton-inbox-v2';
+const uiStore='diffround-inbox-v2';
+// Carry demo state saved before the rename over to the new key, once.
+try{const legacy='reviewbaton-inbox-v2';if(localStorage.getItem(uiStore)===null&&localStorage.getItem(legacy)!==null){localStorage.setItem(uiStore,localStorage.getItem(legacy));localStorage.removeItem(legacy);}}catch{}
 const uiEmptyMarks=()=>Object.create(null);
-const uiLive=!!document.querySelector('meta[name="reviewbaton-local"]');
+const uiLive=!!document.querySelector('meta[name="diffround-local"]');
 let uiConnected=false,uiLoading=false,uiMarkBusy=false,uiSyncVersion=0,uiStatus='';
 function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'?x:{};}catch{return {};}}
 let uiSaved=uiRead(),uiRound=uiSaved.round===1?1:0,uiLocal=Object.assign(uiEmptyMarks(),uiSaved.local||{});
@@ -149,7 +151,7 @@ function uiCommand(p,intent){
 let uiPrompts={review:'',explain:''},uiPromptReady=false,uiPromptLoading=null;
 const uiBrief=(p,intent)=>agentBrief(p,intent,uiPrompts[intent]||'');
 async function uiRequestPrompts(action,values){
-  const headers={'X-ReviewBaton-Request':'1'};
+  const headers={'X-DiffRound-Request':'1'};
   if(values)headers['Content-Type']='application/json';
   const res=await fetch('/api/prompts/'+action,{method:'POST',headers,cache:'no-store',
     ...(values?{body:JSON.stringify(values)}:{})});
@@ -248,7 +250,7 @@ async function uiApply(action,p){
     const version=uiSyncVersion;
     uiMarkBusy=true;
     try{
-      const res=await fetch('/api/queue/write',{method:'POST',headers:{'X-ReviewBaton-Request':'1','Content-Type':'application/json'},
+      const res=await fetch('/api/queue/write',{method:'POST',headers:{'X-DiffRound-Request':'1','Content-Type':'application/json'},
         body:JSON.stringify({id:p.key,mark:prop,value:next}),cache:'no-store'});
       const result=await res.json();
       if(version!==uiSyncVersion||!uiConnected)return;
@@ -363,7 +365,7 @@ async function uiLoadRemote(){
   const id=++uiSyncVersion;
   uiLoading=true;uiStatus='Buscando nas origens configuradas…';uiRender();
   try{
-    const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-ReviewBaton-Request':'1'},cache:'no-store'});
+    const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
     const result=await res.json();
     if(id!==uiSyncVersion)return;
     if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui atualizar a fila.');
@@ -389,7 +391,7 @@ window.addEventListener('focus',async()=>{
   if(!uiConnected||uiLoading||uiMarkBusy)return;
   const version=uiSyncVersion;
   try{
-    const res=await fetch('/api/queue/read',{method:'POST',headers:{'X-ReviewBaton-Request':'1'},cache:'no-store'});
+    const res=await fetch('/api/queue/read',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
     if(!res.ok)return;
     const {local}=await res.json();
     if(version===uiSyncVersion&&uiConnected&&!uiMarkBusy){

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { latestReview } from '../engine.mjs';
 import { retryHint } from './rate-limit.mjs';
+import { setting, settingName } from '../settings.mjs';
 
 const api='https://api.github.com';
 const gitCloud='github.com';
@@ -31,14 +32,14 @@ export async function githubCredential({publicOnly=false,viewer='',env=process.e
     return {token:'', publicViewer:viewer};
   }
   if(viewer)throw new Error('--viewer só é usado com --public. Com credencial, a identidade vem do GitHub.');
-  const supplied=env.REVIEWBATON_GITHUB_TOKEN?.trim();
+  const supplied=setting('GITHUB_TOKEN',env)?.trim();
   if(supplied)return {token:supplied,publicViewer:''};
   try{
     const {stdout}=await launch('gh',['auth','token','--hostname',gitCloud],{timeout:5000,maxBuffer:4096});
     const token=stdout.trim();
     if(token)return {token,publicViewer:''};
   }catch{}
-  throw new GithubSourceError('auth','Não encontrei login do GitHub. Use gh auth login ou configure REVIEWBATON_GITHUB_TOKEN no terminal.');
+  throw new GithubSourceError('auth','Não encontrei login do GitHub. Use gh auth login ou configure '+settingName('GITHUB_TOKEN',env)+' no terminal.');
 }
 
 function validRow(row,repo){
@@ -83,7 +84,7 @@ export function githubConnector({repos,token='',publicViewer='',fetchImpl=global
     return new GithubSourceError('upstream','O GitHub não respondeu como esperado. Tente atualizar novamente.');
   }
   async function get(path,signal){
-    const headers={'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10','User-Agent':'ReviewBaton'};
+    const headers={'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10','User-Agent':'DiffRound'};
     if(token)headers.Authorization='Bearer '+token;
     let res;
     try{

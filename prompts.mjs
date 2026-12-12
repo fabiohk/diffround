@@ -3,6 +3,7 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { configDirectory } from './local-config.mjs';
 
 export const MAX_PROMPT_LENGTH=1200;
 export const MAX_PROMPTS_BYTES=16*1024;
@@ -12,13 +13,7 @@ function configPath({file,env=process.env,home=homedir(),platform=process.platfo
     if(typeof file!=='string'||!isAbsolute(file))throw new TypeError('O arquivo de preferências deve usar um caminho absoluto.');
     return file;
   }
-  if(env.REVIEWBATON_CONFIG_DIR!==undefined){
-    if(!isAbsolute(env.REVIEWBATON_CONFIG_DIR))throw new TypeError('REVIEWBATON_CONFIG_DIR deve usar um caminho absoluto.');
-    return join(env.REVIEWBATON_CONFIG_DIR,'prompts.json');
-  }
-  const location=platform==='win32'?env.APPDATA:env.XDG_CONFIG_HOME;
-  const root=location&&isAbsolute(location)?location:platform==='win32'?join(home,'AppData','Roaming'):join(home,'.config');
-  return join(root,'review-baton','prompts.json');
+  return join(configDirectory(env,platform,home),'prompts.json');
 }
 const looksLikeSecret=/(?:\b(?:gh[pousr]_[\w]{18,}|github_pat_[\w]{18,}|glpat-[\w-]{16,}|xox[baprs]-[\w-]{16,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:password|senha|api[_ -]?key|token|secret)\s*[:=]\s*\S{8,})/iu;
 export function validatePrompts(value){
