@@ -11,14 +11,14 @@ export class DiscoverError extends Error {
 const names={github:'GitHub',gitlab:'GitLab',bitbucket:'Bitbucket'};
 const valid=(check,ref)=>{try{return check([ref])[0];}catch{return '';}};
 
-async function getJson(fetchImpl,url,headers,provider,signal){
+export async function getJson(fetchImpl,url,headers,provider,signal){
   let res;
   try{res=await fetchImpl(url,{method:'GET',redirect:'error',headers:{'User-Agent':'DiffRound',...headers},
     signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});}
   catch{throw new DiscoverError('network','Não foi possível falar com o '+names[provider]+' agora.');}
   if(res.status===429||res.status===403&&(res.headers?.get('retry-after')||res.headers?.get('x-ratelimit-remaining')==='0'))
     throw new DiscoverError('rate','O '+names[provider]+' limitou as leituras. Aguarde um pouco.'+retryHint(res.headers));
-  if(res.status===401)throw new DiscoverError('auth','O '+names[provider]+' não aceitou a credencial. Renove o login no terminal.');
+  if(res.status===401)throw new DiscoverError('auth','O '+names[provider]+' não aceitou a credencial. Renove o token em Conexões ou o login no terminal.');
   if(!res.ok)throw new DiscoverError('upstream','O '+names[provider]+' não respondeu como esperado à busca.');
   try{return await res.json();}catch{throw new DiscoverError('upstream','O '+names[provider]+' não respondeu como esperado à busca.');}
 }

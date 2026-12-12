@@ -14,7 +14,8 @@ import { serveDashboard } from './dashboard.mjs';
 import { connectionFlags, readConnections, saveConnection } from './local-config.mjs';
 import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
-const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
+import { localEnvironment, saveCredential } from './credential-store.mjs';
+const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | logout <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
 const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]\n     node cli.mjs watch [--once] [--new] [--reviews] [--interval 2m] [--timeout 30m] [--repo projeto] [--json]\n     node cli.mjs trophies [--json]' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
@@ -26,7 +27,7 @@ try {
   }});
   const [cmd='list'] = positionals;
   if (rawValues.help) console.log(help);
-  else if (['connect','connections','disconnect','discover'].includes(cmd)) await manageConnections(positionals,rawValues);
+  else if (['connect','connections','disconnect','discover','logout'].includes(cmd)) await manageConnections(positionals,rawValues);
   else if(cmd==='prompt') await managePrompt(positionals,rawValues);
   else if(cmd==='trophies'){
       if(positionals.length!==1||Object.keys(rawValues).some(key=>key!=='json'))throw new Error(help);
@@ -47,13 +48,13 @@ try {
     if(values.limit!==undefined&&(!/^\d{1,2}$/.test(values.limit)||Number(values.limit)<1||Number(values.limit)>20))throw new Error('O limite deve ficar entre 1 e 20 mudanças, por repositório.');
     if(values.port!==undefined&&cmd!=='serve')throw new Error('--port é uma opção de serve.');
     const fromProfile=!providerFlags.some(id=>rawValues[id]?.length);
-    if(hasSource&&cmd!=='mcp'&&!(cmd==='serve'&&fromProfile))connection=await selectConnectors(values);
+    if(hasSource&&cmd!=='mcp'&&!(cmd==='serve'&&fromProfile))connection=await selectConnectors(values,{env:await localEnvironment()});
     if(cmd==='mcp'){
       if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','limit','input','demo'].includes(key)))throw new Error(help);
       const {serveMcp}=await import('./mcp.mjs');
       await serveMcp({readPrompts,readLocalMarks:data=>hasSource?readQueueMarks(data):{},readSource:async()=>{
         if(!hasSource&&!values.input&&!values.demo)throw new Error('Configure uma conexão local ou escolha --demo.');
-        if(hasSource&&!connection)connection=await selectConnectors(values);
+        if(hasSource&&!connection)connection=await selectConnectors(values,{env:await localEnvironment()});
         return loadSource(values.input);
       }});
     }else if(cmd==='serve'){
@@ -199,7 +200,7 @@ async function manageConnections([cmd,id,...refs],values){
       const row={provider,repositories:projects,status:projects.length?'configured':'not_configured'};
       if(values.check&&projects.length){
         try{
-          const connector=await selectConnectors({[provider]:projects,limit:'1'});
+          const connector=await selectConnectors({[provider]:projects,limit:'1'},{env:await localEnvironment()});
           await connector.read();
           row.status='connected';
         }catch(e){row.status='error';row.error=e.message;}
@@ -215,7 +216,7 @@ async function manageConnections([cmd,id,...refs],values){
   if(cmd==='discover'){
     if(refs.length||!providerFlags.includes(id)||Object.keys(values).some(k=>k!=='json'))throw new Error(help);
     const {discoverRepositories}=await import('./connectors/discover.mjs');
-    const found=await discoverRepositories(id);
+    const found=await discoverRepositories(id,{env:await localEnvironment()});
     if(values.json){console.log(JSON.stringify(found,null,2));return;}
     if(!found.length){console.log(id+': nenhum PR aberto seu ou pedido de revisão encontrado.');return;}
     const count=(n,one,many)=>n?n+' '+(n===1?one:many):'';
@@ -225,14 +226,20 @@ async function manageConnections([cmd,id,...refs],values){
     return;
   }
   if(Object.keys(values).length||!providerFlags.includes(id))throw new Error(help);
+  if(cmd==='logout'){
+    if(refs.length)throw new Error(help);
+    await saveCredential(id,null);
+    console.log(id+': token salvo pelo dashboard apagado deste computador. Os repositórios continuam salvos.');
+    return;
+  }
   if(cmd==='disconnect'){
     if(refs.length)throw new Error(help);
     await saveConnection(id,null);
-    console.log(id+': removido deste perfil local. A credencial não foi alterada.');
+    console.log(id+': removido deste perfil local. O token não foi alterado; para apagar um token salvo, use diffround logout '+id+'.');
     return;
   }
   const projects=validateProjectRefs(id,refs);
-  const connector=await selectConnectors({[id]:projects,limit:'1'});
+  const connector=await selectConnectors({[id]:projects,limit:'1'},{env:await localEnvironment()});
   const snapshot=await connector.read();
   normalizeSnapshot(snapshot,id+'-live');
   await saveConnection(id,projects);

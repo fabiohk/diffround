@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { createDashboardServer } from './dashboard.mjs';
 import { createSetup } from './setup.mjs';
 import { credentialStatus } from './connectors/index.mjs';
 import { readConnections, saveConnection } from './local-config.mjs';
+import { readCredentials, saveCredential } from './credential-store.mjs';
 import { demo } from './demo.mjs';
 import { demoRaw } from './sources.mjs';
 
@@ -17,8 +18,9 @@ const root=fileURLToPath(new URL('.',import.meta.url));
 async function profile(t){
   const dir=await mkdtemp(join(tmpdir(),'diffround-setup-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const file=join(dir,'connections.json');
-  return {read:()=>readConnections(file),save:(id,refs)=>saveConnection(id,refs,file)};
+  const file=join(dir,'connections.json'),tokens=join(dir,'credentials.json');
+  return {read:()=>readConnections(file),save:(id,refs)=>saveConnection(id,refs,file),tokens,
+    readSaved:()=>readCredentials({file:tokens}),store:(id,value)=>saveCredential(id,value,{file:tokens})};
 }
 
 test('credential status says only whether a login exists, never the token',async()=>{
@@ -29,14 +31,14 @@ test('credential status says only whether a login exists, never the token',async
   }});
   assert.deepEqual(status.github,{found:true});
   assert.equal(status.gitlab.found,false);
-  assert.match(status.gitlab.help,/DIFFROUND_GITLAB_TOKEN/);
+  assert.match(status.gitlab.help,/read_api/);
   assert.doesNotMatch(JSON.stringify(status),/ghp_secret/);
 });
 
 test('setup saves repositories and builds a connector only for providers with a login',async t=>{
-  const {read,save}=await profile(t);
+  const {read,save,readSaved,store}=await profile(t);
   const built=[];
-  const setup=createSetup({read,save,
+  const setup=createSetup({read,save,readSaved,store,base:{},
     credentials:async()=>({github:{found:true},gitlab:{found:false,help:'x'},bitbucket:{found:false,help:'y'}}),
     select:async flags=>{built.push(flags);return {id:'github',read:async()=>demoRaw(demo)};}});
   assert.equal(await setup.connector(),null);
@@ -53,8 +55,8 @@ test('setup saves repositories and builds a connector only for providers with a 
 });
 
 test('dashboard without a connection asks for setup, then reads the queue once a repository is saved',async t=>{
-  const {read,save}=await profile(t);
-  const setup=createSetup({read,save,
+  const {read,save,readSaved,store}=await profile(t);
+  const setup=createSetup({read,save,readSaved,store,base:{},
     credentials:async()=>({github:{found:true},gitlab:{found:false,help:'x'},bitbucket:{found:false,help:'y'}}),
     select:async()=>({id:'github',read:async()=>demoRaw(demo)}),
     discover:async id=>id==='github'?[{repo:'octo/repo',authored:2,review:0}]:[]});
@@ -128,4 +130,52 @@ test('the dashboard keeps trophies beside the queue marks and reports new ones',
   const read=await call('/api/trophies/read');
   assert.ok(read.trophies.find(x=>x.id==='primeira-rodada').unlocked);
   assert.ok(JSON.parse(await readFile(join(home,'trophies.json'),'utf8')).takes.length===1);
+});
+
+test('a token pasted in the dashboard is tested, saved only on this computer and never sent back',async t=>{
+  const {read,save,readSaved,store,tokens}=await profile(t);
+  const tried=[];
+  const setup=createSetup({read,save,readSaved,store,base:{},
+    credentials:async({env})=>({github:{found:!!env.DIFFROUND_GITHUB_TOKEN},gitlab:{found:!!env.DIFFROUND_GITLAB_TOKEN},bitbucket:{found:false}}),
+    identify:async(id,value)=>{tried.push([id,value]);if(value.token==='bad-token-123')throw Object.assign(new Error('O GitLab não aceitou a credencial.'),{name:'DiscoverError'});return 'octocat';},
+    select:async()=>({id:'github',read:async()=>demoRaw(demo)}),
+    discover:async()=>[]});
+  const html=await readFile(join(root,'demo.html'),'utf8');
+  const server=createDashboardServer({connector:null,setup,html,queueOptions:{dir:join(tmpdir(),'unused-queue')}});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const call=(value,from=origin)=>fetch(origin+'/api/credentials/write',{method:'POST',
+    headers:{Origin:from,'X-DiffRound-Request':'1','Content-Type':'application/json'},body:JSON.stringify(value)});
+  const secret='ghp_fictional_token_1234567890';
+
+  assert.equal((await call({provider:'github',token:secret},'https://example.org')).status,403);
+  assert.equal((await call({provider:'github',token:secret,extra:1})).status,400);
+  assert.equal((await call({provider:'github',token:'has space here'})).status,400);
+  assert.equal((await call({provider:'github',token:secret,email:'a@b.co'})).status,400,'only Bitbucket takes an e-mail');
+  const refused=await call({provider:'gitlab',token:'bad-token-123'});
+  assert.equal(refused.status,400);
+  assert.match((await refused.json()).error,/não aceitou/);
+  assert.deepEqual(await readSaved(),{},'a refused token is not saved');
+  assert.deepEqual(tried.map(([id])=>id),['gitlab'],'malformed requests never reach the provider');
+
+  const signed=await call({provider:'github',token:secret});
+  assert.equal(signed.status,200);
+  const text=await signed.text();
+  assert.doesNotMatch(text,/ghp_fictional/);
+  const body=JSON.parse(text);
+  assert.equal(body.login,'octocat');
+  const github=body.providers.find(p=>p.id==='github');
+  assert.equal(github.credential.found,true);
+  assert.equal(github.credential.source,'saved');
+  assert.equal(github.credential.login,'octocat');
+  assert.equal((await readSaved()).github.token,secret);
+  if(process.platform!=='win32')assert.equal((await stat(tokens)).mode&0o777,0o600);
+  const status=await (await fetch(origin+'/api/connections/read',{method:'POST',headers:{Origin:origin,'X-DiffRound-Request':'1'}})).text();
+  assert.doesNotMatch(status,/ghp_fictional/);
+
+  const out=await call({provider:'github',token:null});
+  assert.equal(out.status,200);
+  assert.equal((await out.json()).providers.find(p=>p.id==='github').credential.found,false);
+  assert.deepEqual(await readSaved(),{});
 });

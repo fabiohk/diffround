@@ -14,7 +14,7 @@ flowchart TD
     Engine --> CLI["CLI"]
     Engine --> Dashboard["Dashboard local"]
     Engine --> MCP["MCP opcional (stdio)"]
-    State["Perfil no disco: repos, marcas e prompts"] --- Engine
+    State["Perfil no disco: repos, tokens salvos, marcas e prompts"] --- Engine
     CLI --> Handoff["Instrução / JSON de contexto"]
     Dashboard --> Handoff
 ```
@@ -31,7 +31,10 @@ flowchart TD
   sem afirmar que é a primeira revisão.
 - **Serviço local**: `dashboard.mjs` vincula a porta a `127.0.0.1`,
   aplica checagem de origem e usa cache transitório de 30 segundos.
-  Não grava credenciais nem o conteúdo dos PRs. Uma origem com erro não some
+  Um token colado em **Conexões** é testado no provedor e gravado em
+  `credentials.json` no perfil (0600, pasta 0700); ele nunca volta para o
+  navegador nem vai para logs, e um token no terminal tem prioridade.
+  O conteúdo dos PRs não é gravado. Uma origem com erro não some
   silenciosamente: a UI mantém a leitura anterior com aviso.
 - **Dashboard e CLI**: as marcações da fila conectada são locais, compartilhadas
   com a CLI e separadas por origem, identidade e PR. Não são alterações no Git.

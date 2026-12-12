@@ -52,3 +52,18 @@ test('discovery errors are plain messages and unknown providers are refused',asy
   await assert.rejects(()=>discoverRepositories('github',{fetchImpl,credential:async()=>({token:'t'})}),
     e=>e.kind==='auth'&&!/\bt\b/.test(e.message.replace('terminal','')));
 });
+
+test('a pasted token is tested by asking the provider whose it is',async()=>{
+  const { whoAmI }=await import('./connectors/identity.mjs');
+  const seen=[];
+  const fetchImpl=async(url,init)=>{seen.push([url,init.headers.Authorization??init.headers['PRIVATE-TOKEN']]);
+    if(String(url).includes('gitlab'))return new Response('{}',{status:401});
+    return new Response(JSON.stringify(String(url).includes('bitbucket')?{display_name:'Você Demo'}:{login:'octocat'}),{status:200});};
+  assert.equal(await whoAmI('github',{token:'ghp_fictional_token',fetchImpl}),'octocat');
+  assert.equal(await whoAmI('bitbucket',{token:'ATATT-fictional',email:'voce@exemplo.com',fetchImpl}),'Você Demo');
+  await assert.rejects(whoAmI('gitlab',{token:'glpat-fictional',fetchImpl}),/não aceitou/);
+  assert.equal(seen[0][0],'https://api.github.com/user');
+  assert.equal(seen[0][1],'Bearer ghp_fictional_token');
+  assert.match(seen[1][1],/^Basic /);
+  await assert.rejects(whoAmI('svn',{token:'x',fetchImpl}),/Escolha/);
+});
