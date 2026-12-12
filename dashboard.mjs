@@ -50,7 +50,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write',...(setup?['/api/connections/read','/api/connections/write']:[])];
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover']:[])];
     if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
@@ -105,6 +105,20 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       }catch(error){
         live=null;
         reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
+      }
+      return;
+    }
+    if(req.url==='/api/connections/discover'){
+      let value;
+      try{value=await requestJson(req,512);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Pedido inválido.'});return;}
+      if(!value||typeof value!=='object'||Object.keys(value).length!==1||typeof value.provider!=='string'){
+        reply(res,400,{error:'Pedido inválido.'});return;
+      }
+      try{reply(res,200,await setup.discover(value.provider));}
+      catch(error){
+        const known=error instanceof TypeError||isConnectorError(error)||error?.name==='DiscoverError';
+        reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui buscar sugestões agora.'});
       }
       return;
     }
