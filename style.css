@@ -165,6 +165,8 @@ button:disabled{cursor:wait;opacity:.7}
 .token-form a{color:var(--chip-fg);font-weight:650}
 .login-line{margin:0;font-size:.86rem}.login-line p{margin:0}.login-line.ok b{color:var(--ok)}
 .login-line .sheet-actions{margin-top:6px}
+.device-login{display:grid;gap:6px;padding:10px;border-radius:8px;background:var(--panel)}.device-login p{margin:0}
+.device-code{font:700 1.6rem/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;user-select:all}
 .prompt-fields textarea+label{margin-top:6px}
 #prompt-state:empty{display:none}
 .agent-launch{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;margin:12px 0;background:var(--panel)}

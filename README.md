@@ -23,9 +23,12 @@ já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
 
-**Conectar sem terminal**: em **Conexões**, cole um token de leitura, o
-DiffRound testa com o provedor, mostra com qual conta entrou e sugere os
-repositórios pelos seus PRs.
+**Conectar sem terminal**: em **Conexões**, clique em **Entrar com GitHub**
+e aprove no próprio GitHub, ou cole um token de leitura. O DiffRound testa
+com o provedor, mostra com qual conta entrou e sugere os repositórios pelos
+seus PRs.
+
+![Dashboard: Entrar com GitHub](docs/demo/dashboard-github-login.png)
 
 ![Dashboard: conectar o GitHub](docs/demo/dashboard-connect.png)
 
@@ -125,9 +128,12 @@ por `node cli.mjs`.
 ### Pelo dashboard
 
 1. Rode `diffround serve` e abra o endereço que ele imprimir.
-2. Em **Conexões**, cole um token de leitura do provedor e clique em
-   **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token e
-   só salva se ele for aceito.
+2. Em **Conexões**, entre no provedor:
+   - **GitHub**: clique em **Entrar com GitHub**, abra github.com/login/device,
+     digite o código que aparece e aprove. Sem criar token nenhum.
+   - **Qualquer provedor**: cole um token de leitura e clique em
+     **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token
+     e só salva se ele for aceito.
 3. **Sugerir pelos meus PRs** preenche os repositórios onde você tem PRs
    abertos ou pedidos de revisão (até 5 por provedor). Confira e clique em
    **Salvar repositórios**. A fila aparece na hora.
@@ -143,6 +149,25 @@ O token fica só neste computador, em `credentials.json` no perfil local
 **Esquecer token** apaga o token salvo; `diffround logout github` faz o
 mesmo pelo terminal. Um token no terminal (variável de ambiente) sempre tem
 prioridade sobre o salvo, e a CLI usa os tokens salvos pelo dashboard.
+
+#### Entrar com GitHub
+
+O botão usa o [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+de um app OAuth do GitHub, com o escopo `repo`. Ele precisa só do client ID
+do app, que é público; não existe client secret e nenhum servidor além do
+seu computador. O código do aparelho e o token ficam no processo local, e a
+página só vê o código que você digita no GitHub.
+
+O botão aparece quando há um client ID. Para usar o seu próprio app:
+
+1. No GitHub, abra **Settings > Developer settings > OAuth Apps > New OAuth App**.
+2. Preencha nome e homepage (qualquer endereço seu), marque
+   **Enable Device Flow** e salve.
+3. Rode o dashboard com o client ID:
+
+```sh
+DIFFROUND_GITHUB_CLIENT_ID=Ov23li... diffround serve
+```
 
 ### Pelo terminal
 
@@ -216,6 +241,10 @@ GitHub Enterprise Server e Bitbucket Data Center são trabalhos futuros.
   terminal.
 - **"O GitHub não aceitou a credencial"**: o token expirou ou foi revogado.
   Use **Trocar token** em **Conexões**.
+- **Não aparece o botão Entrar com GitHub**: falta o client ID do app OAuth.
+  Defina `DIFFROUND_GITHUB_CLIENT_ID` ou cole um token.
+- **"Device Flow" desligado**: nas configurações do app OAuth, marque
+  **Enable Device Flow**.
 - **O provedor limitou as leituras**: a mensagem diz em quantos minutos tentar
   de novo. O dashboard mantém a última fila até lá.
 - **"A porta está em uso"**: escolha outra com `diffround serve --port 4800`.

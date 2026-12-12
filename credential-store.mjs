@@ -125,3 +125,7 @@ export function credentialSource(provider,saved,base=process.env){
   if(saved?.[provider])return 'saved';
   return null;
 }
+
+// The store the dashboard uses for saved tokens. Anything with the same read() and save(provider, value|null)
+// can take its place, such as a server-side store in a future cloud version.
+export const localCredentialStore={read:options=>readCredentials(options),save:(provider,value,options)=>saveCredential(provider,value,options)};
