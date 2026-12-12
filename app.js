@@ -193,7 +193,7 @@ async function uiConnectionRequest(path,body){
     ...(body?{body:JSON.stringify(body)}:{})});
   const result=await res.json();
   if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui salvar a conexão.');
-  if(!Array.isArray(result.providers)&&!Array.isArray(result.suggestions))throw new Error('Resposta inesperada do servidor local.');
+  if(!Array.isArray(result.providers)&&!Array.isArray(result.suggestions)&&!result.device)throw new Error('Resposta inesperada do servidor local.');
   return result;
 }
 // Where to create a read-only token for each provider, and what it needs. The token is pasted once and sent only to the local server.
@@ -207,8 +207,74 @@ const uiTokenHelp={
 };
 // The demo shows the same screen with a pretend login: nothing is sent or saved.
 const uiDemoSuggestions={github:['atlas/api','atlas/web'],gitlab:['atlas/infra'],bitbucket:['atlas/mobile']};
-let uiDemoSetup={providers:['github','gitlab','bitbucket'].map(id=>({id,repos:[],credential:{found:false,source:null}}))};
+let uiDemoSetup={githubDevice:true,providers:['github','gitlab','bitbucket'].map(id=>({id,repos:[],credential:{found:false,source:null}}))};
 const uiTokenOpen=new Set();
+// "Entrar com GitHub": the local server holds GitHub's device code; the page shows the code to type and asks the server
+// every few seconds whether it was entered. The token never comes to the page.
+let uiDevice=null;
+function uiDeviceHtml(c){
+  const cred=c.credential||{};
+  if(c.id!=='github'||!uiSetup?.githubDevice||cred.source==='terminal'||(cred.found&&!uiTokenOpen.has('github')&&!uiDevice))return '';
+  if(!uiDevice)return '<div class="device-login"><button type="button" class="primary" data-action="device-start">Entrar com GitHub</button>'+
+    '<p class="caption">Abre o GitHub para você aprovar o DiffRound, sem criar token. Ou cole um token abaixo.</p></div>';
+  return '<div class="device-login"><p>Digite este código no GitHub:</p><p class="device-code" id="device-code">'+uiEsc(uiDevice.code)+'</p>'+
+    '<div class="sheet-actions"><a class="primary" href="'+uiEsc(uiDevice.uri)+'" target="_blank" rel="noopener noreferrer">Abrir github.com/login/device</a>'+
+    '<button type="button" class="secondary" data-action="device-copy">Copiar código</button>'+
+    '<button type="button" class="quiet" data-action="device-cancel">Cancelar</button></div>'+
+    '<p class="caption" role="status">Esperando você aprovar no GitHub. Esta tela atualiza sozinha.</p></div>';
+}
+function uiDeviceRender(){if(uiPopup?.kind==='connections')uiId('sheet').innerHTML=uiConnectionsHtml();}
+function uiDeviceStop(){if(uiDevice)clearTimeout(uiDevice.timer);uiDevice=null;}
+function uiDeviceSchedule(seconds){
+  if(!uiDevice)return;
+  clearTimeout(uiDevice.timer);
+  uiDevice.timer=setTimeout(()=>void uiDevicePoll(),Math.max(1,seconds)*1000);
+}
+async function uiDeviceStart(button){
+  const state=uiId('connection-state');
+  button.disabled=true;state.textContent='Pedindo um código ao GitHub…';
+  try{
+    const {device}=uiLive?await uiConnectionRequest('/api/github/device/start'):
+      {device:{userCode:'DEMO-2026',verificationUri:'https://github.com/login/device',expiresIn:900,interval:3}};
+    if(!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(device?.userCode||'')||device.verificationUri!=='https://github.com/login/device')
+      throw new Error('Resposta inesperada do servidor local.');
+    uiDeviceStop();
+    uiDevice={code:device.userCode,uri:device.verificationUri,expiresAt:Date.now()+device.expiresIn*1000,polls:0,timer:0};
+    uiDeviceRender();
+    const now=uiId('connection-state');if(now)now.textContent='';
+    uiDeviceSchedule(device.interval);
+  }catch(err){button.disabled=false;state.textContent=err.message||'Não consegui falar com o GitHub agora.';}
+}
+async function uiDevicePoll(){
+  const flow=uiDevice;if(!flow)return;
+  if(Date.now()>flow.expiresAt){uiDeviceStop();uiDeviceRender();uiToast('O código do GitHub expirou. Clique em Entrar com GitHub de novo.');return;}
+  let result;
+  try{
+    flow.polls++;
+    if(uiLive)result=await uiConnectionRequest('/api/github/device/poll');
+    else if(flow.polls<2)result={device:{state:'pending',interval:3}};
+    else{
+      uiDemoSetup={...uiDemoSetup,providers:uiDemoSetup.providers.map(c=>c.id!=='github'?c:{...c,credential:{found:true,source:'saved',login:'voce-demo'}})};
+      result={...uiDemoSetup,login:'voce-demo',device:{state:'done'},active:false};
+    }
+  }catch(err){
+    if(uiDevice!==flow)return;
+    uiDeviceStop();uiDeviceRender();
+    const now=uiId('connection-state');
+    if(now)now.textContent=err.message||'Não consegui concluir o login com o GitHub.';else uiToast(err.message||'Não consegui concluir o login com o GitHub.');
+    return;
+  }
+  if(uiDevice!==flow)return;
+  if(result.device?.state!=='done'){uiDeviceSchedule(result.device?.interval||5);return;}
+  uiDeviceStop();uiSetup=result;uiTokenOpen.delete('github');
+  const message='Conectado ao GitHub como '+(result.login||'sua conta')+'.'+(result.warning?' '+result.warning:'');
+  if(uiPopup?.kind!=='connections'){uiToast(message);if(uiLive&&result.active){uiConnected=false;void uiLoadRemote();}return;}
+  uiDeviceRender();
+  uiId('connection-state').textContent=message;
+  const row=result.providers.find(c=>c.id==='github');
+  if(row&&!row.repos.length)await uiDiscover('github',null);
+  else if(uiLive&&result.active){uiConnected=false;void uiLoadRemote();}
+}
 async function uiConnections(trigger){
   if(uiLive){
     try{uiSetup=await uiConnectionRequest('/api/connections/read');}
@@ -223,6 +289,7 @@ function uiLoginLine(c){
     '<div class="sheet-actions">'+change('Trocar token')+'<button type="button" class="quiet" data-action="forget-token" data-provider="'+id+'">Esquecer token</button></div></div>';
   if(cred.source==='terminal')return '<p class="login-line ok">Usando o token do terminal (variável de ambiente).</p>';
   if(cred.source==='cli')return '<div class="login-line ok"><p>Usando seu login do GitHub CLI.</p><div class="sheet-actions">'+change('Usar um token')+'</div></div>';
+  if(c.id==='github'&&uiSetup?.githubDevice)return '<p class="login-line">Entre com sua conta do GitHub ou cole um token de leitura.</p>';
   return '<p class="login-line">Cole um token de leitura para entrar. Ele é testado com o '+uiEsc(uiProvider(c.id))+' antes de ser salvo.</p>';
 }
 function uiTokenForm(c){
@@ -239,7 +306,7 @@ function uiTokenForm(c){
 function uiConnectionsHtml(){
   const rows=(uiSetup?.providers??[]).map(c=>{
     const id=uiEsc(c.id),repos=(Array.isArray(c.repos)?c.repos:[]).join('\n'),found=!!c.credential?.found;
-    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+uiLoginLine(c)+uiTokenForm(c)+
+    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+uiLoginLine(c)+uiDeviceHtml(c)+uiTokenForm(c)+
       (found||repos?'<label for="repos-'+id+'">Repositórios, um por linha (até 5)</label>'+
       '<textarea id="repos-'+id+'" rows="3" spellcheck="false" autocomplete="off" placeholder="'+uiEsc(uiProviderHint[c.id]||'')+'">'+uiEsc(repos)+'</textarea>'+
       '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar repositórios</button>'+
@@ -480,6 +547,17 @@ uiId('sheet').addEventListener('click',async e=>{
   if(!a||!uiPopup)return;
   const {p,intent}=uiPopup;
   if(a==='close'){uiId('dialog').close();return;}
+  if(a==='device-start'&&uiPopup.kind==='connections'){void uiDeviceStart(e.target.closest('[data-action]'));return;}
+  if(a==='device-copy'&&uiDevice){
+    try{await navigator.clipboard.writeText(uiDevice.code);uiToast('Código copiado.');}
+    catch{uiToast('Não consegui copiar. Digite o código '+uiDevice.code+'.');}
+    return;
+  }
+  if(a==='device-cancel'){
+    uiDeviceStop();uiDeviceRender();
+    if(uiLive)void uiConnectionRequest('/api/github/device/cancel').catch(()=>{});
+    return;
+  }
   if(a==='toggle-token'&&uiPopup.kind==='connections'){
     const id=e.target.closest('[data-action]').dataset.provider;
     if(uiTokenOpen.has(id))uiTokenOpen.delete(id);else uiTokenOpen.add(id);
@@ -496,7 +574,7 @@ uiId('sheet').addEventListener('click',async e=>{
       let result;
       if(uiLive)result=await uiConnectionRequest('/api/credentials/write',{provider:id,token,...(email&&email.value.trim()?{email:email.value.trim()}:{})});
       else{
-        uiDemoSetup={providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,credential:token?{found:true,source:'saved',login:'voce-demo'}:{found:false,source:null}})};
+        uiDemoSetup={...uiDemoSetup,providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,credential:token?{found:true,source:'saved',login:'voce-demo'}:{found:false,source:null}})};
         result={...uiDemoSetup,login:token?'voce-demo':undefined,active:false};
       }
       uiSetup=result;uiTokenOpen.delete(id);
@@ -522,7 +600,7 @@ uiId('sheet').addEventListener('click',async e=>{
       let result;
       if(uiLive)result=await uiConnectionRequest('/api/connections/write',{provider:id,repos:repos&&repos.length?repos:null});
       else{
-        uiDemoSetup={providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,repos:(repos||[]).slice(0,5)})};
+        uiDemoSetup={...uiDemoSetup,providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,repos:(repos||[]).slice(0,5)})};
         result={...uiDemoSetup,active:false,warning:'Na demo, as conexões não são salvas.'};
       }
       uiSetup=result;

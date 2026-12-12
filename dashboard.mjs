@@ -34,6 +34,17 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
   const validConnector=c=>!!c?.id&&typeof c.read==='function';
   if(offlineDemo?connector||setup:!(validConnector(connector)||connector==null&&setup))throw new TypeError('Conector inválido.');
   let live=connector??null;
+  // After a sign-in, the dashboard reads with the new token at once.
+  const activate=async(res,status)=>{
+    try{
+      live=await setup.connector();
+      shared=null;cached=null;cachedNormalized=null;cachedAt=0;
+      reply(res,200,{...status,active:!!live});
+    }catch(error){
+      live=null;
+      reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
+    }
+  };
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Dashboard não foi compilado.');
   const jsHash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
@@ -58,7 +69,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover','/api/credentials/write']:[])];
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover','/api/credentials/write','/api/github/device/start','/api/github/device/poll','/api/github/device/cancel']:[])];
     if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
@@ -106,14 +117,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       let status;
       try{status=await setup.save(value.provider,value.repos);}
       catch(error){reply(res,400,{error:error instanceof Error&&error.message.length<200?error.message:'Conexão inválida.'});return;}
-      try{
-        live=await setup.connector();
-        shared=null;cached=null;cachedNormalized=null;cachedAt=0;
-        reply(res,200,{...status,active:!!live});
-      }catch(error){
-        live=null;
-        reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
-      }
+      await activate(res,status);
       return;
     }
     if(req.url==='/api/credentials/write'){
@@ -133,13 +137,25 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
         reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui testar o token agora.'});
         return;
       }
+      await activate(res,status);
+      return;
+    }
+    if(req.url.startsWith('/api/github/device/')){
+      // "Entrar com GitHub": the server keeps GitHub's device code and the token; the browser sees only the code to type.
+      req.resume();
+      if(!/^\d*$/.test(req.headers['content-length']||'')||Number(req.headers['content-length']||0)>64){
+        reply(res,413,{error:'Requisição grande demais.'});return;
+      }
       try{
-        live=await setup.connector();
-        shared=null;cached=null;cachedNormalized=null;cachedAt=0;
-        reply(res,200,{...status,active:!!live});
+        if(req.url==='/api/github/device/cancel'){setup.deviceCancel();reply(res,200,{device:{state:'cancelled'}});return;}
+        if(req.url==='/api/github/device/start'){reply(res,200,{device:{state:'started',...await setup.deviceStart()}});return;}
+        const result=await setup.devicePoll();
+        if(result.state!=='done'){reply(res,200,{device:result});return;}
+        const {state,...status}=result;
+        await activate(res,{...status,device:{state}});
       }catch(error){
-        live=null;
-        reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
+        const known=['DeviceFlowError','DiscoverError','CredentialError'].includes(error?.name)||isConnectorError(error);
+        reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui concluir o login com o GitHub agora.'});
       }
       return;
     }

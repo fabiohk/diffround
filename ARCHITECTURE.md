@@ -31,7 +31,8 @@ flowchart TD
   sem afirmar que é a primeira revisão.
 - **Serviço local**: `dashboard.mjs` vincula a porta a `127.0.0.1`,
   aplica checagem de origem e usa cache transitório de 30 segundos.
-  Um token colado em **Conexões** é testado no provedor e gravado em
+  Um token colado em **Conexões**, ou recebido pelo **Entrar com GitHub**
+  (device flow, só com o client ID público), é testado no provedor e gravado em
   `credentials.json` no perfil (0600, pasta 0700); ele nunca volta para o
   navegador nem vai para logs, e um token no terminal tem prioridade.
   O conteúdo dos PRs não é gravado. Uma origem com erro não some
@@ -44,9 +45,27 @@ flowchart TD
 - **Demo no site**: interface estática e dados fictícios; nenhum token ou
   conector real é configurado pelo site.
 
-## Hospedagem não é pré-requisito
+## Arquitetura / roadmap cloud
 
-A v1 prioriza o modo local completo. O modo hospedado é uma opção futura
-se houver demanda. A interface de conectores serve como fronteira para
-outra forma de autenticação ou armazenamento no futuro. A demo estática
-não realiza consultas reais e não precisa de cadastro.
+Hoje o DiffRound roda inteiro no seu computador e funciona sem servidor
+nosso. Uma versão cloud pode vir depois, e o código já separa as partes que
+mudariam:
+
+- **A página só fala com uma API.** O navegador chama rotas `/api/*` do
+  processo local e nunca lê arquivos nem recebe tokens. Uma versão cloud
+  serviria as mesmas rotas, com login de usuário na frente.
+- **Tokens atrás de uma interface.** `setup.mjs` recebe um
+  `credentialStore` com `read()` e `save(provedor, valor|null)`. Hoje é
+  `localCredentialStore` (`credentials.json`, 0600). Na cloud seria um
+  armazenamento no servidor, cifrado e separado por usuário.
+- **Login nos provedores atrás de funções pequenas.** `whoAmI` testa um
+  token e `connectors/github-device.mjs` faz o device flow do GitHub, que
+  precisa só do client ID público. Na cloud, o mesmo app OAuth usaria o
+  fluxo web com redirect, e o client secret ficaria só no servidor.
+- **Conectores não sabem de onde vem o token.** Eles leem o ambiente que o
+  setup monta, então mudar a origem do token não mexe neles.
+
+O que ainda falta para a cloud, e não existe agora de propósito: contas de
+usuário, um banco para conexões e marcas da fila, webhooks no lugar de
+consultas periódicas, e hospedagem. A demo estática não realiza consultas
+reais e não precisa de cadastro.

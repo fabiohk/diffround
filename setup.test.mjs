@@ -179,3 +179,67 @@ test('a token pasted in the dashboard is tested, saved only on this computer and
   assert.equal((await out.json()).providers.find(p=>p.id==='github').credential.found,false);
   assert.deepEqual(await readSaved(),{});
 });
+
+test('Entrar com GitHub keeps the device code and the token on this computer and polls no faster than GitHub allows',async t=>{
+  const {read,save,readSaved,store}=await profile(t);
+  let clock=1_000_000,polls=0;
+  const device={
+    start:async({clientId})=>{assert.equal(clientId,'Ov23liFICTIONAL01');return {deviceCode:'d'.repeat(40),userCode:'WDJB-MJHT',
+      verificationUri:'https://github.com/login/device',interval:5,expiresIn:900};},
+    poll:async({deviceCode})=>{assert.equal(deviceCode,'d'.repeat(40));polls++;
+      return polls===1?{pending:true}:polls===2?{slowDown:true,interval:10}:{token:'gho_fictional_device_token_123'};}
+  };
+  const setup=createSetup({read,save,readSaved,store,base:{},clientId:'Ov23liFICTIONAL01',device,now:()=>clock,
+    credentials:async({env})=>({github:{found:!!env.DIFFROUND_GITHUB_TOKEN},gitlab:{found:false},bitbucket:{found:false}}),
+    identify:async(id,value)=>{assert.equal(id,'github');assert.equal(value.token,'gho_fictional_device_token_123');return 'octocat';},
+    select:async()=>({id:'github',read:async()=>demoRaw(demo)}),discover:async()=>[]});
+  const html=await readFile(join(root,'demo.html'),'utf8');
+  const server=createDashboardServer({connector:null,setup,html,queueOptions:{dir:join(tmpdir(),'unused-queue')}});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const call=(path,from=origin)=>fetch(origin+path,{method:'POST',headers:{Origin:from,'X-DiffRound-Request':'1'}});
+
+  assert.equal((await call('/api/github/device/start','https://example.org')).status,403);
+  assert.equal((await (await call('/api/connections/read')).json()).githubDevice,true);
+  assert.equal((await call('/api/github/device/poll')).status,400,'nothing to poll before a start');
+  const started=await (await call('/api/github/device/start')).text();
+  assert.doesNotMatch(started,/ddddd/,'the device code stays on the server');
+  assert.deepEqual(JSON.parse(started).device,{state:'started',userCode:'WDJB-MJHT',verificationUri:'https://github.com/login/device',expiresIn:900,interval:5});
+
+  assert.equal((await (await call('/api/github/device/poll')).json()).device.state,'pending');
+  assert.equal(polls,0,'too soon: GitHub is not asked');
+  clock+=5000;
+  assert.equal((await (await call('/api/github/device/poll')).json()).device.state,'pending');
+  clock+=5000;
+  assert.equal((await (await call('/api/github/device/poll')).json()).device.interval,10,'slow_down raises the interval');
+  clock+=5000;
+  await call('/api/github/device/poll');
+  assert.equal(polls,2,'waits the new interval');
+  clock+=5000;
+  const done=await call('/api/github/device/poll');
+  const text=await done.text();
+  assert.doesNotMatch(text,/gho_fictional/);
+  const body=JSON.parse(text);
+  assert.equal(body.device.state,'done');
+  assert.equal(body.login,'octocat');
+  assert.equal(body.providers.find(p=>p.id==='github').credential.source,'saved');
+  assert.deepEqual({token:(await readSaved()).github.token,login:(await readSaved()).github.login},{token:'gho_fictional_device_token_123',login:'octocat'});
+  assert.equal((await call('/api/github/device/poll')).status,400,'the flow ends after a sign-in');
+});
+
+test('Entrar com GitHub is off without a client ID and stops when the code expires',async t=>{
+  const {read,save,readSaved,store}=await profile(t);
+  const credentials=async()=>({github:{found:false},gitlab:{found:false},bitbucket:{found:false}});
+  const off=createSetup({read,save,readSaved,store,base:{},clientId:'',credentials});
+  assert.equal((await off.status()).githubDevice,false);
+  await assert.rejects(off.deviceStart(),/DIFFROUND_GITHUB_CLIENT_ID/);
+  let clock=0;
+  const on=createSetup({read,save,readSaved,store,base:{},clientId:'Ov23liFICTIONAL01',credentials,now:()=>clock,
+    device:{start:async()=>({deviceCode:'e'.repeat(40),userCode:'ABCD-1234',verificationUri:'https://github.com/login/device',interval:5,expiresIn:900}),
+      poll:async()=>{throw new Error('should not poll');}}});
+  await on.deviceStart();
+  clock+=901_000;
+  await assert.rejects(on.devicePoll(),/expirou/);
+  await assert.rejects(on.devicePoll(),/Nenhum login/);
+});

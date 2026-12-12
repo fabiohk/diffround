@@ -72,6 +72,17 @@ try {
     await context.close();
     console.log('docs/demo/dashboard-connect.png');
   }
+  // Entrar com GitHub: the demo shows a pretend code; nothing goes to GitHub.
+  {
+    const { context, page } = await open();
+    await page.locator('#connections').click();
+    await page.locator('[data-action="device-start"]').click();
+    await page.locator('#device-code').waitFor();
+    await settle(page);
+    await page.screenshot({ path: join(out, 'dashboard-github-login.png') });
+    await context.close();
+    console.log('docs/demo/dashboard-github-login.png');
+  }
   {
     const { context, page } = await open({ colorScheme: 'dark' });
     await settle(page);
