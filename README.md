@@ -102,6 +102,7 @@ por `node cli.mjs`.
 ```sh
 # GitHub: aproveite o login local do GitHub CLI.
 gh auth login --hostname github.com
+diffround discover github          # onde você tem PRs abertos ou pedidos de revisão
 diffround connect github dono/repo
 
 # GitLab e Bitbucket: carregue as credenciais no ambiente local primeiro.
@@ -117,7 +118,14 @@ Prefere clicar? Rode só `diffround serve`. Sem nenhum repositório salvo, o
 dashboard abre a tela **Conexões**: ela mostra, por provedor, se o login local
 foi encontrado e recebe até cinco repositórios, um por linha. O login continua
 no terminal (`gh auth login` ou as variáveis abaixo); o navegador nunca recebe
-um token, só a lista de repositórios.
+um token, só a lista de repositórios. **Sugerir pelos meus PRs** preenche a
+lista com os repositórios onde você tem PRs abertos ou pedidos de revisão;
+nada é salvo até você clicar em Salvar.
+
+`diffround discover` faz a mesma busca na CLI e não salva nada. No GitHub ela usa
+a busca de PRs (`author:@me` e `review-requested:@me`); no GitLab, seus MRs e os
+que pedem sua revisão; no Bitbucket, só os PRs que você abriu, porque a API não
+lista pedidos de revisão entre workspaces.
 
 `connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
 Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista

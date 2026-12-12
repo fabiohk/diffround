@@ -35,6 +35,7 @@
     "setup.mjs",
     "setup.test.mjs",
     "author.test.mjs",
+    "discover.test.mjs",
     "queue-marks.mjs",
     "mcp.mjs",
     "mcp.test.mjs",

@@ -11,7 +11,7 @@ import { serveDashboard } from './dashboard.mjs';
 import { connectionFlags, readConnections, saveConnection } from './local-config.mjs';
 import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
-const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor>\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
+const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
 const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
@@ -23,7 +23,7 @@ try {
   }});
   const [cmd='list'] = positionals;
   if (rawValues.help) console.log(help);
-  else if (['connect','connections','disconnect'].includes(cmd)) await manageConnections(positionals,rawValues);
+  else if (['connect','connections','disconnect','discover'].includes(cmd)) await manageConnections(positionals,rawValues);
   else if(cmd==='prompt') await managePrompt(positionals,rawValues);
   else {
     if(rawValues.check||rawValues.file!==undefined)throw new Error(help);
@@ -149,6 +149,18 @@ async function manageConnections([cmd,id,...refs],values){
     console.log(values.json?JSON.stringify(rows,null,2):rows.map(row=>row.provider+': '+labels[row.status]+
       (row.repositories.length?' · '+row.repositories.join(', '):'')+(row.error?' · '+row.error:'')).join('\n'));
     if(rows.some(row=>row.status==='error'))process.exitCode=1;
+    return;
+  }
+  if(cmd==='discover'){
+    if(refs.length||!providerFlags.includes(id)||Object.keys(values).some(k=>k!=='json'))throw new Error(help);
+    const {discoverRepositories}=await import('./connectors/discover.mjs');
+    const found=await discoverRepositories(id);
+    if(values.json){console.log(JSON.stringify(found,null,2));return;}
+    if(!found.length){console.log(id+': nenhum PR aberto seu ou pedido de revisão encontrado.');return;}
+    const count=(n,one,many)=>n?n+' '+(n===1?one:many):'';
+    console.log(found.map(r=>r.repo+'  '+[count(r.authored,'PR seu','PRs seus'),count(r.review,'pedido de revisão','pedidos de revisão')]
+      .filter(Boolean).join(' · ')).join('\n'));
+    console.log('\nPara acompanhar: diffround connect '+id+' '+found.slice(0,5).map(r=>r.repo).join(' '));
     return;
   }
   if(Object.keys(values).length||!providerFlags.includes(id))throw new Error(help);
