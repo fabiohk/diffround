@@ -17,7 +17,9 @@ autor e montar o contexto pro agente.
 | --- | --- |
 | ![Dashboard no tema escuro](docs/demo/dashboard-dark.png) | ![Dashboard no celular](docs/demo/dashboard-phone.png) |
 
-**Contexto pro agente**: a instrução já vem com os limites de somente leitura.
+**Abrir no agente**: Claude Code e Claude Desktop abrem com a instrução já
+preenchida; Codex e opencode ganham um comando pronto pra colar. A instrução
+já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
 
@@ -28,6 +30,10 @@ autor e montar o contexto pro agente.
 **A próxima rodada pronta para um agente**, em modo somente leitura:
 
 ![CLI: diffround inbox next e diffround explain next](docs/demo/cli-agent.svg)
+
+**O mesmo pela CLI**, com o comando pronto para o agente que você usa:
+
+![CLI: diffround open next --agent codex](docs/demo/cli-open.svg)
 
 **Releases e métricas** de PRs abertos e revisados:
 
@@ -58,7 +64,8 @@ código, use `npm run build`.
   sem simular publicação ou aprovação no provedor.
 - **Fora da fila** guarda mudanças que não pedem ação e itens ocultos, que
   podem ser restaurados. **Contexto pro agente** concentra o modo de revisão,
-  o modo de explicação, a instrução, o comando e o JSON.
+  o modo de explicação, a instrução, o comando e o JSON, e abre a revisão no
+  agente (veja [Abrir no agente](#abrir-no-agente)).
 - **Simular novo commit** faz `atlas/infra #16` voltar na demo. Para testar
   dados próprios, use **Fonte de dados → Abrir snapshot JSON**.
 - **Como funciona** mostra a arquitetura também descrita em
@@ -197,6 +204,34 @@ diffround prompt show review
 diffround prompt reset review
 diffround mcp
 ```
+
+### Abrir no agente
+
+Em **Contexto pro agente**, informe uma vez a pasta local do repositório (fica
+só neste navegador) e escolha o agente:
+
+| Agente | Como abre |
+| --- | --- |
+| Claude Code | Link `claude-cli://open` com a pasta e a instrução, ou o comando `claude --permission-mode plan`. |
+| Claude Desktop | Link `claude://code/new` com a pasta e a instrução. O app pede confirmação da pasta. |
+| Codex | Comando `codex -C <pasta> -s read-only -a on-request`. |
+| opencode | Comando `opencode <pasta> --prompt`. |
+
+Os links só preenchem a instrução: você confere e envia no app. O link do
+Claude Code passa a funcionar depois que você usou `claude` no terminal pelo
+menos uma vez, e aceita instruções de até 5.000 caracteres; acima disso, use o
+comando. Sem pasta, o Claude Code abre o último clone do repositório do
+GitHub em que você usou `claude`.
+
+Pela CLI, o mesmo:
+
+```sh
+diffround open next --agent claude-code --dir ~/code/api
+diffround open atlas/api#83 --explain --json
+```
+
+Sem `--agent`, `open` mostra os quatro. Nada é executado: a CLI só imprime o
+link e o comando.
 
 O [MCP opcional](HARNESS.md) usa stdio, sem porta extra: Claude Desktop, Claude
 Code, Codex e OpenCode podem consultar fila e contexto. O servidor não executa
