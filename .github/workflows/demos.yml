@@ -1,0 +1,60 @@
+name: Demos
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - template.html
+      - style.css
+      - feed.css
+      - theme.js
+      - demo.mjs
+      - workspace.mjs
+      - build.mjs
+      - scripts/demo-dashboard.mjs
+      - .github/workflows/demos.yml
+  pull_request:
+    paths:
+      - app.js
+      - template.html
+      - style.css
+      - feed.css
+      - theme.js
+      - demo.mjs
+      - workspace.mjs
+      - build.mjs
+      - scripts/demo-dashboard.mjs
+      - .github/workflows/demos.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run build
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: npm install --no-save playwright@1.49.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/demo-dashboard.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-demos
+          path: |
+            docs/demo/dashboard*.png
+            docs/demo/dashboard.gif
+          if-no-files-found: error
+          retention-days: 14
