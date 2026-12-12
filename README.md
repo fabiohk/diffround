@@ -51,6 +51,8 @@ npm test
 `list` e `next` preservam a fila por `--lane first|again|author|other` e
 `--repo`, `--stack`, `--query` e `--origin`. `context` retorna sempre JSON,
 enquanto `brief` e `explain` retornam texto por padrão e aceitam `--json`.
+`npm test` roda a suíte; o CI roda a mesma suíte no Node 22 e 24 e confere
+se `demo.html` foi reconstruído com `npm run build` depois de mudar o código.
 `npm pack` gera um pacote instalável localmente com `diffround` e o alias
 `review-baton`.
 
