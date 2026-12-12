@@ -45,7 +45,9 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test *.test.mjs test.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "demo:cli": "node scripts/demo-cli.mjs",
+    "demo:dashboard": "node scripts/demo-dashboard.mjs"
   },
   "license": "MIT"
 }
