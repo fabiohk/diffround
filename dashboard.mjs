@@ -22,8 +22,10 @@ async function requestJson(req,limit){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
 }
 
-export function createDashboardServer({connector,offlineDemo=false,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
-  if(offlineDemo?connector:!connector?.id||typeof connector.read!=='function')throw new TypeError('Conector inválido.');
+export function createDashboardServer({connector,offlineDemo=false,setup=null,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
+  const validConnector=c=>!!c?.id&&typeof c.read==='function';
+  if(offlineDemo?connector||setup:!(validConnector(connector)||connector==null&&setup))throw new TypeError('Conector inválido.');
+  let live=connector??null;
   const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Dashboard não foi compilado.');
   const jsHash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
@@ -48,7 +50,8 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    if(offlineDemo||req.method!=='POST'||!['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write'].includes(req.url)){
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write',...(setup?['/api/connections/read','/api/connections/write']:[])];
+    if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
     // Strict same-origin local UI only; no cross-origin headers are returned.
@@ -84,6 +87,27 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
       catch{reply(res,500,{error:'Não consegui salvar as sugestões neste computador.'});}
       return;
     }
+    if(req.url==='/api/connections/write'){
+      let value;
+      try{value=await requestJson(req,4096);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Conexão inválida.'});return;}
+      if(!value||typeof value!=='object'||Object.keys(value).length!==2||typeof value.provider!=='string'||
+         !(value.repos===null||Array.isArray(value.repos)&&value.repos.every(r=>typeof r==='string'))){
+        reply(res,400,{error:'Conexão inválida.'});return;
+      }
+      let status;
+      try{status=await setup.save(value.provider,value.repos);}
+      catch(error){reply(res,400,{error:error instanceof Error&&error.message.length<200?error.message:'Conexão inválida.'});return;}
+      try{
+        live=await setup.connector();
+        shared=null;cached=null;cachedNormalized=null;cachedAt=0;
+        reply(res,200,{...status,active:!!live});
+      }catch(error){
+        live=null;
+        reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
+      }
+      return;
+    }
     if(req.url==='/api/queue/write'){
       let value;
       try{value=await requestJson(req,4096);}
@@ -116,22 +140,28 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
       catch{reply(res,500,{error:'Não consegui ler as sugestões neste computador.'});}
       return;
     }
+    if(req.url==='/api/connections/read'){
+      try{reply(res,200,{...await setup.status(),active:!!live});}
+      catch{reply(res,500,{error:'Não consegui ler as conexões deste computador.'});}
+      return;
+    }
     if(req.url==='/api/queue/read'){
       if(!cachedNormalized){reply(res,409,{error:'Atualize a fila primeiro.'});return;}
       try{reply(res,200,{local:await readQueueMarks(cachedNormalized,queueOptions)});}
       catch{reply(res,500,{error:'Não consegui ler sua fila local.'});}
       return;
     }
+    if(!live){reply(res,409,{error:'Conecte um repositório para ver sua fila.',setup:true});return;}
     try{
       if(cached&&now()-cachedAt<cacheMs){
         reply(res,200,{...cached,cached:true,local:await readQueueMarks(cachedNormalized,queueOptions)});return;
       }
       if(!shared)shared=Promise.resolve().then(async()=>{
-        const snapshot=await connector.read();
-        const normalized=normalizeSnapshot(snapshot,connector.id);
+        const source=live,snapshot=await source.read();
+        const normalized=normalizeSnapshot(snapshot,source.id);
         if(Buffer.byteLength(JSON.stringify(snapshot))>MAX_SNAPSHOT_BYTES)throw new Error('Resposta grande demais.');
         cachedNormalized=normalized;
-        cached={snapshot,connector:connector.id};
+        cached={snapshot,connector:source.id};
         cachedAt=now();
         return cached;
       }).finally(()=>{shared=null;});
@@ -146,10 +176,10 @@ export function createDashboardServer({connector,offlineDemo=false,html,allowedH
   return server;
 }
 
-export async function serveDashboard({connector,offlineDemo=false,port=4782,html,promptOptions,queueOptions}) {
+export async function serveDashboard({connector,offlineDemo=false,setup=null,port=4782,html,promptOptions,queueOptions}) {
   if(!Number.isInteger(port)||port<0||port>65535)throw new Error('Informe uma porta válida.');
   const body=html??await readFile(new URL('demo.html',import.meta.url),'utf8');
-  const server=createDashboardServer({connector,offlineDemo,html:body,promptOptions,queueOptions});
+  const server=createDashboardServer({connector,offlineDemo,setup,html:body,promptOptions,queueOptions});
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});

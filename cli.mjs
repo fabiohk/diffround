@@ -33,7 +33,8 @@ try {
     if(!hasSource&&(values.public||values.viewer||values.limit!==undefined))throw new Error('Estas opções exigem um conector.');
     if(values.limit!==undefined&&(!/^\d{1,2}$/.test(values.limit)||Number(values.limit)<1||Number(values.limit)>20))throw new Error('O limite deve ficar entre 1 e 20 mudanças, por repositório.');
     if(values.port!==undefined&&cmd!=='serve')throw new Error('--port é uma opção de serve.');
-    if(hasSource&&cmd!=='mcp')connection=await selectConnectors(values);
+    const fromProfile=!providerFlags.some(id=>rawValues[id]?.length);
+    if(hasSource&&cmd!=='mcp'&&!(cmd==='serve'&&fromProfile))connection=await selectConnectors(values);
     if(cmd==='mcp'){
       if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','limit','input','demo'].includes(key)))throw new Error(help);
       const {serveMcp}=await import('./mcp.mjs');
@@ -44,9 +45,11 @@ try {
       }});
     }else if(cmd==='serve'){
       if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit','demo'].includes(key)))throw new Error(help);
-      if(!connection&&!values.demo)throw new Error('Abra a demo com diffround serve --demo ou conecte uma fonte com diffround connect github dono/repo.');
+      // Without --demo the dashboard can also set up connections, so it starts even with none saved.
+      const setup=!values.demo&&fromProfile?(await import('./setup.mjs')).createSetup():null;
+      if(setup)connection=await setup.connector();
       if(values.port!==undefined&&!/^\d{1,5}$/.test(values.port))throw new Error('Informe uma porta válida.');
-      const {url}=await serveDashboard({connector:connection,offlineDemo:values.demo,port:values.port===undefined?4782:Number(values.port)});
+      const {url}=await serveDashboard({connector:connection,offlineDemo:values.demo,setup,port:values.port===undefined?4782:Number(values.port)});
       console.log('DiffRound · abra '+url);
     } else if (['context','brief','explain'].includes(cmd)) {
       const [, target] = positionals;
