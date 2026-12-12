@@ -22,7 +22,7 @@ test('negotiates tools-only availability, honors notifications, and does not loa
   assert.equal(r[0].error.code,-32601);
   assert.equal(r[1].result.protocolVersion,'2025-06-18');
   assert.deepEqual(Object.keys(r[1].result.capabilities),['tools']);
-  assert.deepEqual(r[2].result.tools.map(t=>t.name),['review_queue','review_context']);
+  assert.deepEqual(r[2].result.tools.map(t=>t.name),['review_queue','review_context','wait_for_review_round']);
   assert.ok(r[2].result.tools.every(t=>t.annotations.readOnlyHint&&t.annotations.destructiveHint===false));
   assert.deepEqual(r[3].result,{});
 });

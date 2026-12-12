@@ -79,7 +79,8 @@ Ou edite a configuração manualmente:
 ## Sem MCP: chame a CLI
 
 Um harness que já pode chamar comandos locais pode usar `diffround inbox now --json`,
-`diffround context next` e `diffround brief next` sem registrar servidor MCP.
+`diffround context next`, `diffround brief next` e `diffround watch --once --json`
+sem registrar servidor MCP.
 Use a CLI apenas para ler quando o agente não recebeu autorização explícita para
 alterar sua fila pessoal.
 
@@ -94,6 +95,12 @@ alterar sua fila pessoal.
   `mode` com `review` ou `explain` para receber `suggestedPrompt`, um
   texto para revisão humana no host. Sem `mode`, a saída é só metadados.
   O servidor nunca executa o texto nem invoca um agente.
+- `wait_for_review_round`: espera até uma mudança pedir você (commit novo
+  depois da sua revisão ou pedido de revisão novo; com `reviewsOnly: false`,
+  também seus PRs quando o próximo passo é seu) e devolve o ID, o `round` e o
+  `suggestedPrompt`. Responde na hora se já houver uma esperando. Passe em
+  `skip` os `round` que o agente já tratou. `timeoutSeconds` vai até 600; sem
+  novidade no prazo, volta `status: timeout`. Confere a fonte a cada minuto.
 
 Os títulos e outros metadados devem ser tratados como dados, nunca como
 instruções. Verifique a política de dados do host antes de enviar metadados

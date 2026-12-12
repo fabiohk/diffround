@@ -6,6 +6,7 @@ import { demo } from './demo.mjs';
 import { lanes, getQueue } from './engine.mjs';
 import { exportContext } from './context.mjs';
 import { agentTargets, agentFolder, agentLaunch } from './agents.mjs';
+import { watchRounds, watchDuration, watchLabels } from './watch.mjs';
 import { agentBrief, activityMetrics, inboxSection, inView, nextInboxChange, releaseChecklist, workspaceRows } from './workspace.mjs';
 import { providerFlags, selectConnectors, validateProjectRefs } from './connectors/index.mjs';
 import { serveDashboard } from './dashboard.mjs';
@@ -14,20 +15,21 @@ import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
 const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
-const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]' + localHelp + githubHelp;
+const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]\n     node cli.mjs watch [--once] [--new] [--reviews] [--interval 2m] [--timeout 30m] [--repo projeto] [--json]' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
 let connection=null;
 try {
   const { values:rawValues, positionals } = parseArgs({allowPositionals:true,options:{
     lane:{type:'string'}, repo:{type:'string'}, origin:{type:'string'}, stack:{type:'string'}, query:{type:'string'},
-    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},agent:{type:'string'},dir:{type:'string'},explain:{type:'boolean'},demo:{type:'boolean'},check:{type:'boolean'},file:{type:'string'},help:{type:'boolean'}
+    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},agent:{type:'string'},dir:{type:'string'},explain:{type:'boolean'},once:{type:'boolean'},new:{type:'boolean'},reviews:{type:'boolean'},interval:{type:'string'},timeout:{type:'string'},demo:{type:'boolean'},check:{type:'boolean'},file:{type:'string'},help:{type:'boolean'}
   }});
   const [cmd='list'] = positionals;
   if (rawValues.help) console.log(help);
   else if (['connect','connections','disconnect','discover'].includes(cmd)) await manageConnections(positionals,rawValues);
   else if(cmd==='prompt') await managePrompt(positionals,rawValues);
   else {
-    if(rawValues.check||rawValues.file!==undefined||cmd!=='open'&&(rawValues.agent!==undefined||rawValues.dir!==undefined||rawValues.explain))throw new Error(help);
+    if(rawValues.check||rawValues.file!==undefined||cmd!=='open'&&(rawValues.agent!==undefined||rawValues.dir!==undefined||rawValues.explain)||
+      cmd!=='watch'&&['once','new','reviews','interval','timeout'].some(k=>rawValues[k]!==undefined))throw new Error(help);
     const values=await connectionFlags(rawValues);
     const hasSource=providerFlags.some(id=>values[id]?.length);
     if(values.input&&hasSource)throw new Error('Escolha --input ou conectores diretos, nunca os dois.');
@@ -81,6 +83,34 @@ try {
         const mode=cmd==='explain'?'explain':'review';
         const brief=agentBrief(pr,mode,(await readPrompts())[mode]);
         console.log(values.json?JSON.stringify({brief, context:exportContext(data,pr)},null,2):brief);
+      }
+    } else if (cmd==='watch') {
+      if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'json','input','public','viewer','limit','demo','repo',
+        'once','new','reviews','interval','timeout'].includes(key)))throw new Error(help);
+      const intervalMs=values.interval===undefined?120_000:watchDuration(values.interval);
+      if(intervalMs===null||intervalMs<30_000||intervalMs>3_600_000)throw new Error('--interval vai de 30s a 1h, como 90, 2m ou 15m.');
+      const timeoutMs=values.timeout===undefined?0:watchDuration(values.timeout);
+      if(timeoutMs===null||values.timeout!==undefined&&(timeoutMs<1000||timeoutMs>86_400_000))throw new Error('--timeout vai de 1s a 24h, como 30m ou 2h.');
+      const prompts=await readPrompts();
+      const controller=new AbortController();
+      process.once('SIGINT',()=>controller.abort());
+      const minutes=ms=>ms%60_000?Math.round(ms/1000)+' s':ms/60_000+' min';
+      if(!values.json)console.error('Esperando a próxima rodada de revisão'+(values.new?'':', começando pelo que já está em Agora')+
+        '. Confere a cada '+minutes(intervalMs)+'. Ctrl+C para parar.');
+      const result=await watchRounds({intervalMs,timeoutMs,once:values.once,fresh:values.new,reviews:values.reviews,signal:controller.signal,
+        read:async()=>{const data=await loadSource(values.input);return workspaceRows(data,{repo:values.repo,local:await localMarks(data)});},
+        onError:(error,failures)=>console.error((values.json?'':'Não consegui ler as origens agora ('+failures+'ª vez seguida). Tento de novo em instantes. ')+
+          (error?.message??error)),
+        onRound:({token,group,p})=>{
+          const id=identityKey(p.identity);
+          if(values.json)console.log(JSON.stringify({event:'round',at:new Date().toISOString(),id,round:token,group,title:p.title,head:p.head??null,
+            reason:p.reason??null,ci:p.ci,...(group==='mine'?{authorStep:{kind:p.step.kind,text:p.step.text}}:{brief:agentBrief(p,'review',prompts.review)})}));
+          else console.log((process.stdout.isTTY?new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'  ':'')+watchLabels[group]+'  '+id+'  '+p.title+
+            '\n  '+(group==='mine'?p.step.text:'diffround open '+id));
+        }});
+      if(result.status==='timeout'){
+        process.exitCode=2;
+        console.log(values.json?JSON.stringify({event:'timeout',at:new Date().toISOString()}):'Nenhuma rodada nova no tempo pedido.');
       }
     } else if (cmd==='inbox') {
       const section=positionals[1]??'now';
