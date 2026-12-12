@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { recordTrophies, trophyStatus } from './trophy-store.mjs';
 import { isConnectorError } from './connectors/index.mjs';
 import { identityKey, MAX_SNAPSHOT_BYTES, normalizeSnapshot } from './sources.mjs';
 import { MAX_PROMPTS_BYTES, readPrompts, validatePrompts, writePrompts } from './prompts.mjs';
@@ -22,7 +24,13 @@ async function requestJson(req,limit){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
 }
 
-export function createDashboardServer({connector,offlineDemo=false,setup=null,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions}) {
+export function createDashboardServer({connector,offlineDemo=false,setup=null,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions,trophyOptions}) {
+  // Trophies live beside the queue marks: the config directory, or the folder a test gives.
+  const trophyDir=trophyOptions?.dir??(queueOptions?.dir?dirname(queueOptions.dir):undefined);
+  const trophiesFor=async(snapshot,local,took=null)=>{
+    const unlocked=await recordTrophies({rows:workspaceRows(snapshot,{local}),took,at:now(),dir:trophyDir});
+    return {unlocked:unlocked.map(t=>t.name),trophies:await trophyStatus({dir:trophyDir}).catch(()=>[])};
+  };
   const validConnector=c=>!!c?.id&&typeof c.read==='function';
   if(offlineDemo?connector||setup:!(validConnector(connector)||connector==null&&setup))throw new TypeError('Conector inválido.');
   let live=connector??null;
@@ -50,7 +58,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover']:[])];
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover']:[])];
     if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
@@ -141,8 +149,14 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
             reply(res,409,{error:'A revisão não está disponível na fila Agora.'});return;
           }
         }
+        let took=null;
+        if(value.mark==='taken'&&value.value){
+          const local=await readQueueMarks(snapshot,queueOptions);
+          took={local,row:workspaceRows(snapshot,{local}).find(p=>p.key===value.id)};
+        }
         await setQueueMark(row,value.mark,value.value,queueOptions);
-        reply(res,200,{local:await readQueueMarks(snapshot,queueOptions)});
+        const local=await readQueueMarks(snapshot,queueOptions);
+        reply(res,200,{local,...(took&&!took.row.taken?await trophiesFor(snapshot,took.local,took.row):{})});
       }catch{reply(res,500,{error:'Não consegui salvar sua fila local.'});}
       return;
     }
@@ -159,6 +173,11 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       catch{reply(res,500,{error:'Não consegui ler as conexões deste computador.'});}
       return;
     }
+    if(req.url==='/api/trophies/read'){
+      try{reply(res,200,{trophies:await trophyStatus({dir:trophyDir})});}
+      catch{reply(res,500,{error:'Não consegui ler seus troféus neste computador.'});}
+      return;
+    }
     if(req.url==='/api/queue/read'){
       if(!cachedNormalized){reply(res,409,{error:'Atualize a fila primeiro.'});return;}
       try{reply(res,200,{local:await readQueueMarks(cachedNormalized,queueOptions)});}
@@ -168,7 +187,8 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(!live){reply(res,409,{error:'Conecte um repositório para ver sua fila.',setup:true});return;}
     try{
       if(cached&&now()-cachedAt<cacheMs){
-        reply(res,200,{...cached,cached:true,local:await readQueueMarks(cachedNormalized,queueOptions)});return;
+        const local=await readQueueMarks(cachedNormalized,queueOptions);
+        reply(res,200,{...cached,cached:true,local,...await trophiesFor(cachedNormalized,local)});return;
       }
       if(!shared)shared=Promise.resolve().then(async()=>{
         const source=live,snapshot=await source.read();
@@ -180,7 +200,8 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
         return cached;
       }).finally(()=>{shared=null;});
       const content=await shared;
-      reply(res,200,{...content,cached:false,local:await readQueueMarks(cachedNormalized,queueOptions)});
+      const local=await readQueueMarks(cachedNormalized,queueOptions);
+      reply(res,200,{...content,cached:false,local,...await trophiesFor(cachedNormalized,local)});
     }catch(e){
       const classified=isConnectorError(e);
       reply(res,classified&&e.kind==='rate'?429:502,{error:classified?e.message:'Não foi possível atualizar a fonte agora.'});

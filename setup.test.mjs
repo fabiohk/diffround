@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDashboardServer } from './dashboard.mjs';
@@ -99,10 +100,32 @@ test('dashboard without a connection asks for setup, then reads the queue once a
 test('setup routes do not exist in the offline demo or with connectors given on the command line',async t=>{
   const html=await readFile(join(root,'demo.html'),'utf8');
   assert.throws(()=>createDashboardServer({offlineDemo:true,setup:createSetup(),html}),/Conector inválido/);
-  const server=createDashboardServer({connector:{id:'github',read:async()=>demoRaw(demo)},html});
+  const server=createDashboardServer({connector:{id:'github',read:async()=>demoRaw(demo)},html,queueOptions:{dir:join(mkdtempSync(join(tmpdir(),'dr-q-')),'queue')}});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   const res=await fetch(origin+'/api/connections/read',{method:'POST',headers:{Origin:origin,'X-DiffRound-Request':'1'}});
   assert.equal(res.status,404);
+});
+
+test('the dashboard keeps trophies beside the queue marks and reports new ones',async t=>{
+  const html=await readFile(join(root,'demo.html'),'utf8');
+  const home=mkdtempSync(join(tmpdir(),'dr-trophies-'));
+  const server=createDashboardServer({connector:{id:'github',read:async()=>demoRaw(demo)},html,queueOptions:{dir:join(home,'queue')}});
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const call=(path,body)=>fetch(origin+path,{method:'POST',headers:{Origin:origin,'X-DiffRound-Request':'1',...(body?{'Content-Type':'application/json'}:{})},
+    ...(body?{body:JSON.stringify(body)}:{})}).then(r=>r.json());
+  const first=await call('/api/snapshot');
+  assert.equal(first.trophies.length,5);
+  assert.deepEqual(first.unlocked,[]);
+  const take=await call('/api/queue/write',{id:'github@github.example.invalid/atlas/api#83',mark:'taken',value:true});
+  assert.ok(take.unlocked.includes('Primeira rodada'));
+  assert.ok(take.unlocked.includes('Volta rápida'));
+  const again=await call('/api/queue/write',{id:'github@github.example.invalid/atlas/api#83',mark:'taken',value:false});
+  assert.equal(again.unlocked,undefined);
+  const read=await call('/api/trophies/read');
+  assert.ok(read.trophies.find(x=>x.id==='primeira-rodada').unlocked);
+  assert.ok(JSON.parse(await readFile(join(home,'trophies.json'),'utf8')).takes.length===1);
 });

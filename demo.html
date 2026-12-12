@@ -221,7 +221,7 @@ a.quiet,a.primary{text-decoration:none}
 .quiet,.secondary,.search{border-radius:5px}
 .workgrid{grid-template-columns:minmax(330px,1.45fr) minmax(245px,1fr);max-width:1450px;gap:clamp(16px,2vw,28px);padding-top:31px}
 .queue-head{position:relative;margin-bottom:19px}
-.queue-head h1{font-size:clamp(1.9rem,3.4vw,2.85rem);line-height:1.02;letter-spacing:-.06em;margin-top:3px;margin-bottom:8px}
+.queue-head h1{font-size:clamp(1.7rem,2.7vw,2.25rem);line-height:1.02;letter-spacing:-.06em;margin-top:3px;margin-bottom:8px}
 .queue-head p{max-width:51ch;font-size:.91rem}
 .group{margin-top:23px}
 .group h2{padding:0 0 8px;text-transform:uppercase;letter-spacing:.09em;font:700 .715rem/1.3 ui-monospace,SFMono-Regular,Consolas,monospace}
@@ -275,6 +275,19 @@ dialog::backdrop{background:var(--backdrop)}
  .delta{font-size:.67rem}
  .nav-item{min-height:40px}
 }
+.trophy-count{margin-left:auto;font:.76rem ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--chip-bg);color:var(--chip-fg);border-radius:4px;padding:2px 5px}
+.trophy-count:empty{display:none}
+.trophy-list{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px}
+.trophy{display:grid;grid-template-columns:42px minmax(0,1fr);gap:12px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface)}
+.trophy div{display:grid;gap:3px}.trophy b{font-size:.95rem}.trophy div>span{color:var(--muted);font-size:.84rem}
+.trophy-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--panel);color:var(--muted);opacity:.7}
+.trophy-mark .icon,.trophy-mark svg{width:24px;height:24px}
+.trophy.won{border-color:var(--inspector-edge);background:var(--active)}
+.trophy.won .trophy-mark{background:var(--accent-solid);color:var(--accent-on);opacity:1}
+.trophy .trophy-state{font-weight:650;color:var(--ink);font-size:.8rem}
+.trophy.won .trophy-state{color:var(--focus)}
+.trophy-bar{display:block;height:6px;border-radius:3px;background:var(--panel);overflow:hidden;margin-top:3px}
+.trophy-bar>span{display:block;height:100%;background:var(--accent-solid);border-radius:3px}
 </style>
 </head>
 <body>
@@ -288,10 +301,10 @@ dialog::backdrop{background:var(--backdrop)}
     <div class="rail-label">Sua mesa</div>
     <nav id="nav" aria-label="Visualizações"></nav>
     <div class="rail-bottom">
+      <button id="trophies" type="button" class="rail-link trophy-link"><span data-icon="trophy"></span><span>Troféus</span><span class="trophy-count" id="trophy-count"></span></button>
       <button id="source" type="button" class="rail-link"><span data-icon="box"></span><span>Fonte de dados</span></button>
       <button id="connections" type="button" class="rail-link" hidden><span data-icon="layers"></span><span>Conexões</span></button>
       <button id="prompt-settings" type="button" class="rail-link" aria-label="Sugestões de prompt" hidden><span data-icon="code"></span><span>Prompts</span></button>
-      <button id="architecture" type="button" class="rail-link"><span data-icon="layers"></span><span>Como funciona</span></button>
       <div class="rail-note"><b id="mode"></b><span id="source-note"></span></div>
     </div>
   </aside>
@@ -671,6 +684,90 @@ function nextInboxChange(rows) {
     rows.find(p=>inboxSection(p)==='now'&&!p.yours);
 }
 
+// Trophies, counted only on this computer from what DiffRound already sees: the rounds that reach Agora,
+// the reviews you start here and the approvals the provider shows from you. Nothing is sent anywhere.
+
+const trophyList = [
+  {id: 'primeira-rodada', name: 'Primeira rodada', description: 'Começou a primeira revisão pelo DiffRound.', goal: 1},
+  {id: 'volta-rapida', name: 'Volta rápida', description: 'Revisou em menos de 1 hora um PR que voltou pra você.', goal: 1},
+  {id: 'fila-zerada', name: 'Fila zerada', description: 'Deixou o Agora sem nenhuma revisão esperando.', goal: 1},
+  {id: 'sequencia', name: 'Sequência', description: 'Revisou em 5 dias úteis seguidos.', goal: 5},
+  {id: 'desbloqueador', name: 'Desbloqueador', description: 'Aprovou 10 PRs de outras pessoas.', goal: 10}
+];
+const trophyQuickMs = 3_600_000;
+const trophyCaps = {seen: 400, takes: 200, days: 60, approved: 200};
+const trophyIso = at => new Date(at).toISOString();
+// The calendar day on this computer, as YYYY-MM-DD.
+const trophyDay = at => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const trophyToken = p => p.key + '@' + (p.head || '?');
+
+function trophyEmpty() { return {v: 1, seen: {}, takes: [], days: [], approved: [], unlocked: {}}; }
+// Keeps only well-formed parts of a saved state, so a damaged file starts over instead of failing.
+function trophyClean(raw) {
+  const s = trophyEmpty();
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return s;
+  const text = v => typeof v === 'string' && v.length <= 700;
+  const when = v => text(v) && !Number.isNaN(Date.parse(v));
+  if (raw.seen && typeof raw.seen === 'object') for (const [k, v] of Object.entries(raw.seen).slice(-trophyCaps.seen)) if (text(k) && when(v)) s.seen[k] = v;
+  if (Array.isArray(raw.takes)) s.takes = raw.takes.filter(t => t && text(t.key) && when(t.at)).slice(-trophyCaps.takes)
+    .map(t => ({key: t.key, at: t.at, quick: t.quick === true}));
+  if (Array.isArray(raw.days)) s.days = [...new Set(raw.days.filter(d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d)))].sort().slice(-trophyCaps.days);
+  if (Array.isArray(raw.approved)) s.approved = [...new Set(raw.approved.filter(text))].slice(-trophyCaps.approved);
+  if (raw.unlocked && typeof raw.unlocked === 'object') for (const t of trophyList) if (when(raw.unlocked[t.id])) s.unlocked[t.id] = raw.unlocked[t.id];
+  return s;
+}
+// The longest run of business days with a review; weekends neither count nor break a run.
+function trophyStreak(days) {
+  let best = 0, run = 0, last = null;
+  for (const day of [...new Set(days)].sort()) {
+    const d = new Date(day + 'T12:00:00Z'), wd = d.getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    let expected = null;
+    if (last) { const n = new Date(last); n.setUTCDate(n.getUTCDate() + (n.getUTCDay() === 5 ? 3 : 1)); expected = n.toISOString().slice(0, 10); }
+    run = expected === day ? run + 1 : 1;
+    last = d.getTime();
+    best = Math.max(best, run);
+  }
+  return best;
+}
+function trophyProgress(s) {
+  return {
+    'primeira-rodada': Math.min(s.takes.length, 1),
+    'volta-rapida': s.takes.some(t => t.quick) ? 1 : 0,
+    'fila-zerada': s.unlocked['fila-zerada'] ? 1 : 0,
+    sequencia: trophyStreak(s.days),
+    desbloqueador: s.approved.length
+  };
+}
+// Records what one look at the queue shows and, when you start a review, that review. Returns the new state
+// and the trophies unlocked by this call.
+function trophyRecord(state, {rows = [], at = Date.now(), took = null} = {}) {
+  const s = trophyClean(state), iso = trophyIso(at);
+  for (const p of rows) {
+    if (inboxSection(p) === 'now' && !p.yours && !Object.hasOwn(s.seen, trophyToken(p))) s.seen[trophyToken(p)] = iso;
+    if (p.last?.state === 'APPROVED' && !p.own && !s.approved.includes(p.key)) s.approved.push(p.key);
+  }
+  if (took) {
+    const first = s.seen[trophyToken(took)];
+    s.takes.push({key: took.key, at: iso, quick: took.lane === 'again' && !!first && at - Date.parse(first) <= trophyQuickMs});
+    if (!s.days.includes(trophyDay(at))) s.days.push(trophyDay(at));
+  }
+  const waiting = rows.some(p => inboxSection(p) === 'now' && !p.yours && !(took && p.key === took.key));
+  const fresh = [];
+  const progress = trophyProgress(s);
+  if (rows.length && !waiting && s.takes.length) progress['fila-zerada'] = 1;
+  for (const t of trophyList) if (!s.unlocked[t.id] && progress[t.id] >= t.goal) { s.unlocked[t.id] = iso; fresh.push(t); }
+  const keep = (list, n) => list.slice(-n);
+  s.seen = Object.fromEntries(Object.entries(s.seen).slice(-trophyCaps.seen));
+  s.takes = keep(s.takes, trophyCaps.takes); s.days = keep(s.days.sort(), trophyCaps.days); s.approved = keep(s.approved, trophyCaps.approved);
+  return {state: s, unlocked: fresh};
+}
+function trophyView(state) {
+  const s = trophyClean(state), progress = trophyProgress(s);
+  return trophyList.map(t => ({id: t.id, name: t.name, description: t.description, goal: t.goal,
+    value: s.unlocked[t.id] ? t.goal : Math.min(progress[t.id], t.goal), unlocked: !!s.unlocked[t.id], at: s.unlocked[t.id] ?? null}));
+}
+
 // Opening a PR's instruction in a coding agent. Nothing here runs an agent: it builds a link the
 // operating system hands to the app, or a command the person copies and runs themselves.
 // Formats checked against each tool's own docs (Dec 2026):
@@ -780,6 +877,7 @@ const uiMarks={
   archive:'<path d="M4.5 8v8h11V8M3.5 4.5h13v3.5h-13zM8 11h4"/>',
   box:'<path d="M3.5 6 10 3l6.5 3v8L10 17l-6.5-3zm0 0L10 9l6.5-3M10 9v8"/>',
   layers:'<path d="m3 7 7-4 7 4-7 4zm0 3 7 4 7-4m-14 3 7 4 7-4"/>',
+  trophy:'<path d="M6 3h8v4a4 4 0 0 1-8 0zM6 5H3.5a2.5 2.5 0 0 0 2.7 3.4M14 5h2.5a2.5 2.5 0 0 1-2.7 3.4M10 11v3m-3 3h6m-5-3h4v3H8z"/>',
   close:'<path d="m5.5 5.5 9 9m0-9-9 9"/>',
   code:'<path d="m7.5 6-4 4 4 4m5-8 4 4-4 4"/>',
 };
@@ -993,13 +1091,8 @@ function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
       '<p class="caption">Até 1.200 caracteres por modo. Não cole senhas, tokens, chaves ou código do repositório.</p>'+
       '<div class="sheet-actions">'+(uiPromptReady?uiAction('save-prompts','Salvar instruções','primary'):'')+(p?uiAction('return-packet','Voltar à instrução'):'')+'</div>'+
       '<p class="caption" id="prompt-state" role="status">'+(uiPromptReady?'':'Carregando preferências locais…')+'</p>';
-  }else if(kind==='architecture'){
-    s.innerHTML=uiHeader('Como funciona')+'<p>A CLI e o dashboard são duas entradas para o mesmo motor. Hoje, o fluxo é local:</p>'+
-      '<ol class="diagram"><li><b>Conectar uma vez</b><span>Escolha os repositórios no terminal. GitHub, GitLab.com e Bitbucket Cloud alimentam a fila local. A demo usa dados fictícios.</span></li>' +
-      '<li><b>Normalização e fila</b><span>O motor identifica cada mudança por origem, host, repositório e ID. Só sinaliza retorno quando há evidência do commit novo.</span></li>'+
-      '<li class="split"><div><b>Dashboard</b><span>Consulta os conectores no processo local.</span></div><div><b>CLI</b><span>Usa as mesmas origens e marcações da fila.</span></div></li>'+
-      '<li><b>Contexto pro agente</b><span>CLI e MCP opcional leem contexto e instruções configuráveis. Nenhum agente é executado.</span></li></ol>'+
-      '<p class="caption">Credenciais ficam no processo local, fora do navegador e do contexto exportado.</p>';
+  }else if(kind==='trophies'){
+    s.innerHTML=uiTrophiesHtml();
   }else if(kind==='connections'){
     s.innerHTML=uiConnectionsHtml();
   }else if(kind==='source'){
@@ -1073,6 +1166,51 @@ async function uiCopy(v){
     status.textContent=ok?'Copiado. Nenhum agente foi executado.':'Não copiou automaticamente. O texto está selecionado para copiar.';
   }
 }
+// Trophies: the local server keeps them for a connected queue; the demo and snapshots keep them in this browser.
+const uiTrophyStore='diffround-trophies-v1';
+let uiTrophyView=null,uiTrophyLoading=false;
+function uiTrophyRead(){try{return trophyClean(JSON.parse(localStorage.getItem(uiTrophyStore)));}catch{return trophyEmpty();}}
+function uiTrophyShow(view,unlocked){
+  uiTrophyView=view;
+  const won=view.filter(t=>t.unlocked).length;
+  uiId('trophy-count').textContent=won+'/'+view.length;
+  uiId('trophies').setAttribute('aria-label','Troféus, '+won+' de '+view.length);
+  if(unlocked?.length)uiToast((unlocked.length===1?'Troféu conquistado: ':'Troféus conquistados: ')+unlocked.join(', ')+'.');
+  if(uiPopup?.kind==='trophies')uiId('sheet').innerHTML=uiTrophiesHtml();
+}
+function uiTrophyLocal(took=null){
+  if(uiConnected||uiLive)return;
+  const before=localStorage.getItem(uiTrophyStore);
+  const {state,unlocked}=trophyRecord(uiTrophyRead(),{rows:workspaceRows(uiData,{local:uiLocal}),took});
+  const text=JSON.stringify(state);
+  if(text!==before)try{localStorage.setItem(uiTrophyStore,text);}catch{}
+  uiTrophyShow(trophyView(state),unlocked.map(t=>t.name));
+}
+function uiTrophiesHtml(){
+  const view=uiTrophyView??trophyView(trophyEmpty()),won=view.filter(t=>t.unlocked).length;
+  return uiHeader('Troféus')+'<p>'+(won?'Você tem '+won+' de '+view.length+'.':'Nenhum ainda. O primeiro vem quando você começa uma revisão.')+
+    ' Contados só '+(uiConnected?'neste computador':'neste navegador')+', a partir da sua fila. Nada é publicado.</p>'+
+    (uiTrophyLoading?'<p class="caption" role="status">Carregando…</p>':'')+
+    '<ul class="trophy-list">'+view.map(t=>'<li class="trophy'+(t.unlocked?' won':'')+'"><span class="trophy-mark">'+uiIcon('trophy')+'</span>'+
+      '<div><b>'+uiEsc(t.name)+'</b><span>'+uiEsc(t.description)+'</span>'+
+      (t.unlocked?'<span class="trophy-state">Conquistado em '+new Date(t.at).toLocaleDateString('pt-BR')+'</span>':
+        '<span class="trophy-state">'+(t.goal>1?t.value+' de '+t.goal:'Ainda não')+'</span>'+
+        (t.goal>1?'<span class="trophy-bar" aria-hidden="true"><span style="width:'+Math.round(100*t.value/t.goal)+'%"></span></span>':''))+
+      '</div></li>').join('')+'</ul>';
+}
+async function uiTrophies(trigger){
+  if(uiConnected||uiLive){
+    uiTrophyLoading=!uiTrophyView;uiDialog('trophies',null,trigger);
+    try{
+      const res=await fetch('/api/trophies/read',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
+      const result=await res.json();
+      if(res.ok&&Array.isArray(result.trophies)){uiTrophyLoading=false;uiTrophyShow(result.trophies);}
+      else throw new Error(result.error);
+    }catch(e){uiTrophyLoading=false;if(uiPopup?.kind==='trophies'){uiId('sheet').innerHTML=uiTrophiesHtml();uiToast(e?.message||'Não consegui ler seus troféus.');}}
+    return;
+  }
+  uiDialog('trophies',null,trigger);
+}
 async function uiApply(action,p){
   if(!p)return;
   if(action==='packet'){if(p.hidden)return;uiDialog('packet',p);return;}
@@ -1089,9 +1227,11 @@ async function uiApply(action,p){
       if(version!==uiSyncVersion||!uiConnected)return;
       if(!res.ok)throw new Error(result.error||'Não foi possível marcar a revisão.');
       uiLocal=Object.assign(uiEmptyMarks(),result.local);
+      if(Array.isArray(result.trophies))uiTrophyShow(result.trophies,result.unlocked);
     }catch(error){uiToast(error.message||'Não foi possível marcar a revisão.');return;}
     finally{uiMarkBusy=false;}
   }else{
+    if(action==='take'&&next)uiTrophyLocal(p);
     uiLocal[p.key]={...uiLocal[p.key],[prop]:next};
     uiSave();
   }
@@ -1122,7 +1262,7 @@ uiId('filters').addEventListener('click',()=>{
   const panel=uiId('filter-panel');panel.hidden=!panel.hidden;uiId('filters').setAttribute('aria-expanded',String(!panel.hidden));
 });
 for(const id of ['repo','origin','sort','search'])uiId(id).addEventListener(id==='search'?'input':'change',uiRender);
-uiId('architecture').addEventListener('click',()=>uiDialog('architecture'));
+uiId('trophies').addEventListener('click',e=>void uiTrophies(e.currentTarget));
 uiId('prompt-settings').addEventListener('click',e=>uiPromptsSheet(null,e.currentTarget));
 uiId('source').addEventListener('click',()=>uiDialog('source'));
 uiId('connections').addEventListener('click',e=>void uiConnections(e.currentTarget));
@@ -1131,7 +1271,7 @@ uiId('refresh').addEventListener('click',()=>{
   if(!uiDemo){uiId('snapshot').click();return;}
   if(uiRound){uiToast('O cenário já recebeu o commit novo. Você pode restaurar a demo em Fonte de dados.');return;}
   uiRound=1;uiSeed();uiSave();uiClear();uiView='now';uiFocus='';
-  uiRender();uiToast('atlas/infra #16 voltou pra sua fila com um commit novo.');
+  uiRender();uiTrophyLocal();uiToast('atlas/infra #16 voltou pra sua fila com um commit novo.');
 });
 uiId('dialog').addEventListener('close',()=>{
   if(uiId('dialog').open)return;
@@ -1237,7 +1377,7 @@ uiId('snapshot').addEventListener('change',async e=>{
       for(const key of Object.keys(uiLocal))if(!allowed.has(key))delete uiLocal[key];
     }
     uiSyncVersion++;uiLoading=false;uiStatus='';uiConnected=false;uiRaw=raw;uiData=normalized;uiDemo=false;uiView='now';uiFocus='';
-    uiClear();uiControls();uiRender();uiToast('Snapshot aberto localmente.');
+    uiClear();uiControls();uiRender();uiTrophyLocal();uiToast('Snapshot aberto localmente.');
   }catch{uiToast('Não foi possível abrir. Use um snapshot v1 de até 5 MiB.');}
 });
 async function uiLoadRemote(){
@@ -1261,6 +1401,7 @@ async function uiLoadRemote(){
     }
     uiConnected=true;uiDemo=false;uiRaw=result.snapshot;uiData=normalized;
     uiLocal=Object.assign(uiEmptyMarks(),result.local);
+    if(Array.isArray(result.trophies))uiTrophyShow(result.trophies,result.unlocked);
     uiControls();
     const warnings=Array.isArray(uiRaw.sync?.warnings)?uiRaw.sync.warnings.filter(x=>typeof x==='string').join(' '):'';
     uiStatus=[result.cached?'Usando a leitura dos últimos 30 segundos.':'',warnings].filter(Boolean).join(' ');
@@ -1292,7 +1433,7 @@ if(uiLive){
   uiData=normalizeSnapshot(uiRaw,'connecting');
   uiControls();uiRender();void uiLoadRemote();
 }else{
-  uiSeed();uiControls();uiRender();
+  uiSeed();uiControls();uiRender();uiTrophyLocal();
 }
 </script>
 </body>
