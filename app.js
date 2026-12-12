@@ -37,7 +37,9 @@ try{const legacy='reviewbaton-inbox-v2';if(localStorage.getItem(uiStore)===null&
 const uiEmptyMarks=()=>Object.create(null);
 const uiLive=!!document.querySelector('meta[name="diffround-local"]');
 let uiConnected=false,uiLoading=false,uiMarkBusy=false,uiSyncVersion=0,uiStatus='';
-function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'?x:{};}catch{return {};}}
+// Demo marks saved by an older build start over, so the page opens as the README shows it.
+const uiStateVersion=3;
+function uiRead(){try{const x=JSON.parse(localStorage.getItem(uiStore));return x&&typeof x==='object'&&x.v===uiStateVersion?x:{};}catch{return {};}}
 let uiSaved=uiRead(),uiRound=uiSaved.round===1?1:0,uiLocal=Object.assign(uiEmptyMarks(),uiSaved.local||{});
 let uiData,uiRaw,uiDemo=true,uiView='now',uiFocus='',uiTimer,uiPopup=null,uiTrigger=null,uiRows=[];
 const uiProvider=p=>({github:'GitHub',gitlab:'GitLab',bitbucket:'Bitbucket'})[p]||p;
@@ -47,7 +49,7 @@ function uiSeed(){
     {...p,head:'b',linearCommits:['a','b'],ci:'passed'}:p);}
   uiData=normalizeSnapshot(uiRaw,'fictional-offline-demo');
 }
-function uiSave(){try{localStorage.setItem(uiStore,JSON.stringify({round:uiRound,local:uiDemo?uiLocal:uiSaved.local}));uiSaved=uiRead();}catch{}}
+function uiSave(){try{localStorage.setItem(uiStore,JSON.stringify({v:uiStateVersion,round:uiRound,local:uiDemo?uiLocal:uiSaved.local}));uiSaved=uiRead();}catch{}}
 function uiToast(message){
   const n=uiId('toast');n.textContent=message;n.hidden=false;clearTimeout(uiTimer);
   uiTimer=setTimeout(()=>{n.hidden=true;},4100);

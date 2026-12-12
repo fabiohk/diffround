@@ -50,6 +50,9 @@ test('the built dashboard runs as one bundle and includes all workspace views',(
   assert.match(html,/Troféus/);
   assert.match(html,/Pegar próximo/);
   assert.doesNotMatch(html,/<button[^>]*>Métricas|Registrar aprovação local/);
+  // Demo progress saved by an older build is dropped, so a new build opens like the README pictures.
+  assert.match(script,/x\.v===uiStateVersion/);
+  assert.match(script,/\{v:uiStateVersion,round:/);
 });
 test('harness context is readable JSON and compares only confirmed new commits',()=>{
   const run=target=>JSON.parse(execFileSync(process.execPath,['cli.mjs','context',target],{encoding:'utf8'}));
