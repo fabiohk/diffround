@@ -1,3 +1,4 @@
+import { retryHint } from './rate-limit.mjs';
 const origin='https://api.bitbucket.org';
 const host='bitbucket.org';
 const uuid=value=>{
@@ -43,8 +44,8 @@ export function bitbucketConnector({repos,token='',email='',publicViewer='',fetc
     throw new BitbucketSourceError('auth','Informe autenticação válida do Bitbucket ou um UUID no modo público.');
   if(!positive(maxOpen)||maxOpen>50)throw new Error('Limite de PRs inválido para o conector Bitbucket.');
   const authorization=token?(email?'Basic '+Buffer.from(email+':'+token).toString('base64'):'Bearer '+token):'';
-  const failure=status=>{
-    if(status===429)return new BitbucketSourceError('rate','O Bitbucket limitou as leituras. Aguarde antes de atualizar.');
+  const failure=(status,headers)=>{
+    if(status===429)return new BitbucketSourceError('rate','O Bitbucket limitou as leituras. Aguarde antes de atualizar.'+retryHint(headers));
     if(status===401)return new BitbucketSourceError('auth','O Bitbucket não aceitou a credencial. Confira o token e suas permissões de leitura.');
     if(status===403||status===404)return new BitbucketSourceError('access','O Bitbucket não permitiu ler o recurso. Confira o repositório e as permissões.');
     return new BitbucketSourceError('upstream','O Bitbucket não respondeu como esperado. Tente atualizar novamente.');
@@ -56,7 +57,7 @@ export function bitbucketConnector({repos,token='',email='',publicViewer='',fetc
     try{response=await fetchImpl(origin+path,{method:'GET',redirect:'error',headers,
       signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});}
     catch{throw new BitbucketSourceError('network','Não foi possível consultar o Bitbucket. Confira a conexão e tente novamente.');}
-    if(!response.ok)throw failure(response.status);
+    if(!response.ok)throw failure(response.status,response.headers);
     try{return await response.json();}catch{throw failure(502);}
   }
   return {id:'bitbucket',projects,async read(){

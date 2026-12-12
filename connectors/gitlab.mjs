@@ -1,3 +1,4 @@
+import { retryHint } from './rate-limit.mjs';
 const host='gitlab.com';
 const endpoint='https://'+host+'/api/v4';
 const principal=value=>typeof value==='string' && /^[a-z0-9_][a-z0-9_.-]{0,254}$/i.test(value);
@@ -56,7 +57,7 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
   if(!token&&!principal(publicViewer))throw new Error('Uma credencial ou o modo público com login é necessário.');
   if(!positive(maxOpen)||maxOpen>100||!positive(pageSize)||pageSize>50)throw new Error('Limites inválidos para o conector GitLab.');
   function fail(status,headers){
-    if(status===429||status===403&&headers?.get('retry-after'))return new GitlabSourceError('rate','O GitLab limitou as leituras. Aguarde antes de atualizar.');
+    if(status===429||status===403&&headers?.get('retry-after'))return new GitlabSourceError('rate','O GitLab limitou as leituras. Aguarde antes de atualizar.'+retryHint(headers));
     if(status===401)return new GitlabSourceError('auth','A credencial do GitLab expirou ou é inválida. Renove o token e reinicie.');
     if(status===403||status===404)return new GitlabSourceError('access','O GitLab não deu acesso ao recurso. Confira o projeto e as permissões.');
     return new GitlabSourceError('upstream','O GitLab não respondeu como esperado. Tente atualizar novamente.');
