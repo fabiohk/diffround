@@ -33,7 +33,8 @@ try {
     await page.locator('#feed [data-key]').nth(1).click(); await frame(2);
     await page.locator('#next').click(); await frame(2);
     await page.locator('#nav [data-view]').nth(1).click(); await frame(2);
-    await page.locator('[data-action="packet"]').first().click(); await frame(3);
+    await page.locator('[data-action="packet"]').first().click(); await frame(2);
+    await page.locator('#agent-folder').fill('/home/voce/code/api'); await frame(3);
     await page.keyboard.press('Escape');
     await page.locator('#nav [data-view]').nth(0).click(); await frame(2);
     await context.close();
@@ -48,7 +49,8 @@ try {
     const { context, page } = await open();
     await settle(page);
     await page.screenshot({ path: join(out, 'dashboard.png') });
-    await page.locator('[data-action="packet"]').first().click(); await settle(page);
+    await page.locator('[data-action="packet"]').first().click();
+    await page.locator('#agent-folder').fill('/home/voce/code/api'); await settle(page);
     await page.screenshot({ path: join(out, 'dashboard-agent.png') });
     await context.close();
     console.log('docs/demo/dashboard.png\ndocs/demo/dashboard-agent.png');

@@ -157,3 +157,10 @@ button:disabled{cursor:wait;opacity:.7}
 .connection textarea{min-height:64px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .prompt-fields textarea+label{margin-top:6px}
 #prompt-state:empty{display:none}
+.agent-launch{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;margin:12px 0;background:var(--panel)}
+.agent-launch h3{font-size:.95rem}.agent-launch label{font-weight:650;font-size:.85rem}
+.agent-launch input{width:100%;min-height:36px;border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:var(--surface)}
+.agent-launch #agent-folder-state:empty{display:none}
+.agent-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:center;padding:7px 0 1px;border-top:1px solid var(--line)}
+.agent-row .caption{grid-column:1/-1}.agent-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+a.quiet,a.primary{text-decoration:none}

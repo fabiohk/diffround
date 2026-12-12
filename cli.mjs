@@ -5,6 +5,7 @@ import { demoSnapshot, identityKey, MAX_SNAPSHOT_BYTES, normalizeSnapshot } from
 import { demo } from './demo.mjs';
 import { lanes, getQueue } from './engine.mjs';
 import { exportContext } from './context.mjs';
+import { agentTargets, agentFolder, agentLaunch } from './agents.mjs';
 import { agentBrief, activityMetrics, inboxSection, inView, nextInboxChange, releaseChecklist, workspaceRows } from './workspace.mjs';
 import { providerFlags, selectConnectors, validateProjectRefs } from './connectors/index.mjs';
 import { serveDashboard } from './dashboard.mjs';
@@ -13,20 +14,20 @@ import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
 const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
-const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json' + localHelp + githubHelp;
+const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
 let connection=null;
 try {
   const { values:rawValues, positionals } = parseArgs({allowPositionals:true,options:{
     lane:{type:'string'}, repo:{type:'string'}, origin:{type:'string'}, stack:{type:'string'}, query:{type:'string'},
-    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},demo:{type:'boolean'},check:{type:'boolean'},file:{type:'string'},help:{type:'boolean'}
+    input:{type:'string'}, github:{type:'string',multiple:true},gitlab:{type:'string',multiple:true},bitbucket:{type:'string',multiple:true},limit:{type:'string'}, public:{type:'boolean'}, viewer:{type:'string'}, port:{type:'string'}, json:{type:'boolean'},agent:{type:'string'},dir:{type:'string'},explain:{type:'boolean'},demo:{type:'boolean'},check:{type:'boolean'},file:{type:'string'},help:{type:'boolean'}
   }});
   const [cmd='list'] = positionals;
   if (rawValues.help) console.log(help);
   else if (['connect','connections','disconnect','discover'].includes(cmd)) await manageConnections(positionals,rawValues);
   else if(cmd==='prompt') await managePrompt(positionals,rawValues);
   else {
-    if(rawValues.check||rawValues.file!==undefined)throw new Error(help);
+    if(rawValues.check||rawValues.file!==undefined||cmd!=='open'&&(rawValues.agent!==undefined||rawValues.dir!==undefined||rawValues.explain))throw new Error(help);
     const values=await connectionFlags(rawValues);
     const hasSource=providerFlags.some(id=>values[id]?.length);
     if(values.input&&hasSource)throw new Error('Escolha --input ou conectores diretos, nunca os dois.');
@@ -51,10 +52,12 @@ try {
       if(values.port!==undefined&&!/^\d{1,5}$/.test(values.port))throw new Error('Informe uma porta válida.');
       const {url}=await serveDashboard({connector:connection,offlineDemo:values.demo,setup,port:values.port===undefined?4782:Number(values.port)});
       console.log('DiffRound · abra '+url);
-    } else if (['context','brief','explain'].includes(cmd)) {
+    } else if (['context','brief','explain','open'].includes(cmd)) {
       const [, target] = positionals;
       if (positionals.length !== 2 || !(target==='next' || /^(?:[a-z0-9-]+@[a-z0-9.:-]+\/)?[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+#[a-z0-9_-]+$/i.test(target??''))) throw new Error('Informe projeto#123, origem@host/projeto#id ou next.');
-      if (Object.keys(values).some(key=>![...providerFlags,'json','input','public','viewer','limit','demo'].includes(key))) throw new Error('Filtros de fila não se aplicam a este comando.');
+      if (Object.keys(values).some(key=>![...providerFlags,'json','input','public','viewer','limit','demo',...(cmd==='open'?['agent','dir','explain']:[])].includes(key))) throw new Error('Filtros de fila não se aplicam a este comando.');
+      if (values.agent!==undefined&&!Object.hasOwn(agentTargets,values.agent)) throw new Error('Agente: '+Object.keys(agentTargets).join(', ')+'.');
+      if (values.dir!==undefined&&!agentFolder(values.dir)) throw new Error('--dir precisa ser o caminho completo da pasta do repositório.');
       const data = await loadSource(values.input);
       const queue = workspaceRows(data,{local:await localMarks(data)});
       const matches=target==='next' ? [nextInboxChange(queue)] :
@@ -64,6 +67,16 @@ try {
       const pr=matches[0];
       if (!pr) throw new Error('Nenhum PR encontrado para esse contexto.');
       if(cmd==='context') console.log(JSON.stringify(exportContext(data, pr),null,2));
+      else if(cmd==='open'){
+        const mode=values.explain?'explain':'review', {provider,host,project}=pr.identity;
+        const prompt=agentBrief(pr,mode,(await readPrompts())[mode]);
+        const launches=(values.agent?[values.agent]:Object.keys(agentTargets)).map(id=>agentLaunch(id,{prompt,dir:values.dir??'',repo:project,
+          provider:provider==='github'&&host==='github.com'?'github':provider}));
+        console.log(values.json?JSON.stringify({id:identityKey(pr.identity),mode,agents:launches},null,2):
+          identityKey(pr.identity)+' · '+(mode==='review'?'revisar':'entender')+'\n'+launches.map(l=>'\n'+l.name+
+            (l.link?'\n  Link: '+l.link:'')+(l.command?'\n  Comando: '+l.command:'')+(l.note?'\n  '+l.note:'')).join('\n')+
+          '\n\nNada foi executado. Os links só preenchem a instrução; os comandos abrem o agente em modo de leitura ou de plano.');
+      }
       else {
         const mode=cmd==='explain'?'explain':'review';
         const brief=agentBrief(pr,mode,(await readPrompts())[mode]);

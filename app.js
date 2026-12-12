@@ -252,12 +252,45 @@ function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
     s.innerHTML=uiHeader('Contexto pro agente')+'<p>'+uiEsc(p.title)+'</p>'+
       '<div class="sheet-actions"><button type="button" data-action="mode-review" class="'+(intent==='review'?'primary':'quiet')+'" aria-pressed="'+(intent==='review')+'">Revisar</button>'+
       '<button type="button" data-action="mode-explain" class="'+(intent==='explain'?'primary':'quiet')+'" aria-pressed="'+(intent==='explain')+'">Entender a mudança</button></div>'+
-      '<textarea id="instruction" readonly aria-label="Instrução para o agente">'+uiEsc(uiBrief(p,intent))+'</textarea>'+
+      uiAgentSection(p,intent)+
+      '<label class="caption" for="instruction">Instrução que vai para o agente</label><textarea id="instruction" readonly>'+uiEsc(uiBrief(p,intent))+'</textarea>'+
       '<details><summary>Comando CLI</summary><pre>'+uiEsc(cmd)+'</pre>'+uiAction('copy-cli','Copiar comando')+'</details>'+
       '<details><summary>Contexto JSON</summary><pre>'+uiEsc(json)+'</pre>'+uiAction('copy-json','Copiar JSON')+'</details>'+
-      '<div class="sheet-actions">'+uiAction('copy-brief','Copiar instrução','primary')+(uiLive?uiAction('edit-prompts','Configurar sugestões'):'')+'</div><p class="caption mini">Só copia texto. Nenhum agente é executado.</p><p class="caption" id="clipboard-state" role="status"></p>';
+      '<div class="sheet-actions">'+uiAction('copy-brief','Copiar instrução','primary')+(uiLive?uiAction('edit-prompts','Configurar sugestões'):'')+'</div><p class="caption" id="clipboard-state" role="status"></p>';
   }
   if(!d.open)d.showModal();
+}
+// Where each repository lives on this computer, so links and commands open the agent in the right folder.
+const uiFolderStore='diffround-folders-v1';
+function uiFolders(){try{const x=JSON.parse(localStorage.getItem(uiFolderStore));return x&&typeof x==='object'&&!Array.isArray(x)?x:{};}catch{return {};}}
+const uiRepoKey=p=>p.identity.provider+'@'+p.identity.host+'/'+p.identity.project;
+function uiSaveFolder(p,dir){
+  const all=uiFolders(),key=uiRepoKey(p);
+  if(dir)all[key]=dir;else delete all[key];
+  try{localStorage.setItem(uiFolderStore,JSON.stringify(all));}catch{}
+}
+function uiLaunch(p,intent,id){
+  const {provider,host,project}=p.identity;
+  return agentLaunch(id,{prompt:uiBrief(p,intent),dir:agentFolder(uiFolders()[uiRepoKey(p)]),repo:project,
+    provider:provider==='github'&&host==='github.com'?'github':provider});
+}
+function uiAgentRows(p,intent){
+  return Object.keys(agentTargets).map(id=>{
+    const l=uiLaunch(p,intent,id);
+    return '<div class="agent-row"><b>'+uiEsc(l.name)+'</b><span class="agent-actions">'+
+      (l.link?'<a class="'+(id==='claude-code'?'primary':'quiet')+'" href="'+uiEsc(l.link)+'" data-action="open-agent" data-agent="'+id+'">Abrir</a>':'')+
+      (l.command?'<button type="button" class="quiet" data-action="copy-agent" data-agent="'+id+'">Copiar comando</button>':'')+
+      '</span>'+(l.note?'<span class="caption mini">'+uiEsc(l.note)+'</span>':'')+'</div>';
+  }).join('');
+}
+function uiAgentSection(p,intent){
+  const saved=String(uiFolders()[uiRepoKey(p)]??'');
+  return '<section class="agent-launch" aria-labelledby="agent-title"><h3 id="agent-title">Abrir no agente</h3>'+
+    '<label for="agent-folder">Pasta local de '+uiEsc(p.repo)+' <span class="caption">(opcional)</span></label>'+
+    '<input id="agent-folder" type="text" spellcheck="false" autocomplete="off" placeholder="/Users/voce/code/'+uiEsc(String(p.repo).split('/').pop())+'" value="'+uiEsc(saved)+'">'+
+    '<p class="caption mini" id="agent-folder-state" role="status"></p>'+
+    '<div id="agent-rows">'+uiAgentRows(p,intent)+'</div>'+
+    '<p class="caption mini">Os links só preenchem a instrução no app, e você confere antes de enviar. Os comandos abrem o agente em modo de leitura ou de plano. Nada roda sozinho.</p></section>';
 }
 function uiSelect(p,trigger){
   uiFocus=p.key;uiRender();
@@ -339,6 +372,13 @@ uiId('dialog').addEventListener('close',()=>{
   uiPopup=null;
   if(uiTrigger?.isConnected)uiTrigger.focus();else uiId('queue-heading').focus();
 });
+uiId('sheet').addEventListener('input',e=>{
+  if(e.target.id!=='agent-folder'||!uiPopup?.p)return;
+  const {p,intent}=uiPopup,value=e.target.value.trim(),dir=agentFolder(value);
+  uiSaveFolder(p,dir);
+  uiId('agent-folder-state').textContent=value&&!dir?'Use o caminho completo da pasta, como /Users/voce/code/api.':'';
+  uiId('agent-rows').innerHTML=uiAgentRows(p,intent);
+});
 uiId('sheet').addEventListener('click',async e=>{
   const a=e.target.closest('[data-action]')?.dataset.action;
   if(!a||!uiPopup)return;
@@ -411,6 +451,12 @@ uiId('sheet').addEventListener('click',async e=>{
   if(a==='copy-json')return uiCopy(JSON.stringify(exportContext(uiData,p),null,2));
   if(a==='copy-brief')return uiCopy(uiBrief(p,intent));
   if(a==='copy-cli')return uiCopy(uiCommand(p,intent));
+  if(a==='copy-agent'){const l=uiLaunch(p,intent,e.target.closest('[data-agent]').dataset.agent);return uiCopy(l.command);}
+  if(a==='open-agent'){
+    const l=uiLaunch(p,intent,e.target.closest('[data-agent]').dataset.agent),status=uiId('clipboard-state');
+    if(status)status.textContent='Abrindo o '+l.name+'. Se nada acontecer, o app não está instalado ou ainda não registrou o link: use o comando.';
+    return;
+  }
   uiApply(a,p);
 });
 uiId('snapshot').addEventListener('change',async e=>{

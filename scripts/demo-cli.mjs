@@ -11,6 +11,7 @@ const out = join(root, 'docs', 'demo');
 const scenes = [
   { file: 'cli-inbox.svg', title: 'O que pede você agora', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
   { file: 'cli-agent.svg', title: 'A próxima rodada, pronta para um agente', commands: [['inbox', 'next'], ['explain', 'next']] },
+  { file: 'cli-open.svg', title: 'Abrir a revisão num agente', commands: [['open', 'next', '--agent', 'codex', '--dir', '/home/voce/code/api']] },
   { file: 'cli-releases.svg', title: 'Releases e métricas', commands: [['releases'], ['metrics']] },
 ];
 
