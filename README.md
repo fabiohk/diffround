@@ -23,6 +23,12 @@ já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
 
+**Conectar sem terminal**: em **Conexões**, cole um token de leitura, o
+DiffRound testa com o provedor, mostra com qual conta entrou e sugere os
+repositórios pelos seus PRs.
+
+![Dashboard: conectar o GitHub](docs/demo/dashboard-connect.png)
+
 **Troféus**: conquistas contadas só no seu computador, como revisar em menos
 de 1 hora um PR que voltou.
 
@@ -74,6 +80,10 @@ código, use `npm run build`.
   agente (veja [Abrir no agente](#abrir-no-agente)).
 - **Simular novo commit** faz `atlas/infra #16` voltar na demo. Para testar
   dados próprios, use **Fonte de dados → Abrir snapshot JSON**.
+- **Conexões** faz o login no GitHub, GitLab e Bitbucket com um token de
+  leitura e escolhe os repositórios (veja
+  [Conectar](#conectar-uma-vez-usar-na-cli-e-no-dashboard)). Na demo, o login
+  é de mentira e nada é enviado.
 - **Troféus** mostra suas conquistas, contadas só no seu computador (veja
   [Troféus](#troféus)). A arquitetura está em [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -112,6 +122,30 @@ Instale a partir do checkout: `npm pack` e
 `npm install -g ./diffround-0.9.0.tgz`. Você também pode trocar `diffround`
 por `node cli.mjs`.
 
+### Pelo dashboard
+
+1. Rode `diffround serve` e abra o endereço que ele imprimir.
+2. Em **Conexões**, cole um token de leitura do provedor e clique em
+   **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token e
+   só salva se ele for aceito.
+3. **Sugerir pelos meus PRs** preenche os repositórios onde você tem PRs
+   abertos ou pedidos de revisão (até 5 por provedor). Confira e clique em
+   **Salvar repositórios**. A fila aparece na hora.
+
+| Provedor | Onde criar o token | Permissão |
+| --- | --- | --- |
+| GitHub | [Tokens classic](https://github.com/settings/tokens/new?scopes=repo&description=DiffRound) | `repo`. Um token fine-grained com leitura em Pull requests, Contents e Commit statuses também serve, mas o GitHub não deixa esse tipo de token ler os checks, então o CI dos seus PRs aparece como desconhecido. |
+| GitLab | [Access tokens](https://gitlab.com/-/user_settings/personal_access_tokens?name=DiffRound&scopes=read_api) | `read_api` |
+| Bitbucket | [Tokens de API da Atlassian](https://id.atlassian.com/manage-profile/security/api-tokens) | `read:pullrequest:bitbucket` e `read:user:bitbucket`, com o e-mail da conta Atlassian |
+
+O token fica só neste computador, em `credentials.json` no perfil local
+(legível só por você), e o navegador nunca recebe um token de volta.
+**Esquecer token** apaga o token salvo; `diffround logout github` faz o
+mesmo pelo terminal. Um token no terminal (variável de ambiente) sempre tem
+prioridade sobre o salvo, e a CLI usa os tokens salvos pelo dashboard.
+
+### Pelo terminal
+
 ```sh
 # GitHub: aproveite o login local do GitHub CLI.
 gh auth login --hostname github.com
@@ -127,14 +161,6 @@ diffround inbox now
 diffround serve
 ```
 
-Prefere clicar? Rode só `diffround serve`. Sem nenhum repositório salvo, o
-dashboard abre a tela **Conexões**: ela mostra, por provedor, se o login local
-foi encontrado e recebe até cinco repositórios, um por linha. O login continua
-no terminal (`gh auth login` ou as variáveis abaixo); o navegador nunca recebe
-um token, só a lista de repositórios. **Sugerir pelos meus PRs** preenche a
-lista com os repositórios onde você tem PRs abertos ou pedidos de revisão;
-nada é salvo até você clicar em Salvar.
-
 `diffround discover` faz a mesma busca na CLI e não salva nada. No GitHub ela usa
 a busca de PRs (`author:@me` e `review-requested:@me`); no GitLab, seus MRs e os
 que pedem sua revisão; no Bitbucket, só os PRs que você abriu, porque a API não
@@ -143,7 +169,7 @@ lista pedidos de revisão entre workspaces.
 `connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
 Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
 da origem. `diffround disconnect bitbucket` tira apenas o provedor do perfil
-local. O app guarda a seleção (não os tokens), em `$XDG_CONFIG_HOME/diffround`
+local. O app guarda a seleção, e os tokens colados no dashboard, em `$XDG_CONFIG_HOME/diffround`
 ou `~/.config/diffround` no Unix, `%APPDATA%/diffround` no Windows.
 É possível escolher um diretório com `DIFFROUND_CONFIG_DIR` absoluto.
 Um perfil antigo em `review-baton` continua sendo usado enquanto não existir
@@ -185,8 +211,11 @@ GitHub Enterprise Server e Bitbucket Data Center são trabalhos futuros.
 
 ## Problemas comuns
 
-- **"Não encontrei login do GitHub"**: rode `gh auth login --hostname github.com`
-  ou defina `DIFFROUND_GITHUB_TOKEN` no terminal, depois reinicie `serve`.
+- **"Não encontrei login do GitHub"**: cole um token em **Conexões**, rode
+  `gh auth login --hostname github.com` ou defina `DIFFROUND_GITHUB_TOKEN` no
+  terminal.
+- **"O GitHub não aceitou a credencial"**: o token expirou ou foi revogado.
+  Use **Trocar token** em **Conexões**.
 - **O provedor limitou as leituras**: a mensagem diz em quantos minutos tentar
   de novo. O dashboard mantém a última fila até lá.
 - **"A porta está em uso"**: escolha outra com `diffround serve --port 4800`.

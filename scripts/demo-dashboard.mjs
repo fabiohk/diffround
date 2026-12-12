@@ -44,7 +44,7 @@ try {
     console.log('docs/demo/dashboard.gif');
   }
 
-  // Still pictures: the queue, a change open, the agent context, the dark theme and a phone.
+  // Still pictures: the queue, a change open, the agent context, connecting, the dark theme and a phone.
   {
     const { context, page } = await open();
     await settle(page);
@@ -59,6 +59,18 @@ try {
     await page.screenshot({ path: join(out, 'dashboard-trophies.png') });
     await context.close();
     console.log('docs/demo/dashboard.png\ndocs/demo/dashboard-agent.png\ndocs/demo/dashboard-trophies.png');
+  }
+  // Connecting without a terminal: a pretend token in the demo, which sends and saves nothing.
+  {
+    const { context, page } = await open();
+    await page.locator('#connections').click();
+    await page.locator('#token-github').fill('token-ficticio-da-demo');
+    await page.locator('[data-action="save-token"][data-provider="github"]').click();
+    await page.waitForFunction(() => document.querySelector('#repos-github')?.value.includes('atlas/api'));
+    await settle(page);
+    await page.screenshot({ path: join(out, 'dashboard-connect.png') });
+    await context.close();
+    console.log('docs/demo/dashboard-connect.png');
   }
   {
     const { context, page } = await open({ colorScheme: 'dark' });

@@ -58,7 +58,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover']:[])];
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover','/api/credentials/write']:[])];
     if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
@@ -106,6 +106,33 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       let status;
       try{status=await setup.save(value.provider,value.repos);}
       catch(error){reply(res,400,{error:error instanceof Error&&error.message.length<200?error.message:'Conexão inválida.'});return;}
+      try{
+        live=await setup.connector();
+        shared=null;cached=null;cachedNormalized=null;cachedAt=0;
+        reply(res,200,{...status,active:!!live});
+      }catch(error){
+        live=null;
+        reply(res,200,{...status,active:false,warning:isConnectorError(error)?error.message:'Não consegui ativar a conexão agora.'});
+      }
+      return;
+    }
+    if(req.url==='/api/credentials/write'){
+      // A pasted token comes in once, is tested with the provider and saved locally; it is never sent back or logged.
+      let value;
+      try{value=await requestJson(req,8192);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Credencial inválida.'});return;}
+      const keys=value&&typeof value==='object'?Object.keys(value):[];
+      if(!keys.length||keys.some(k=>!['provider','token','email'].includes(k))||typeof value.provider!=='string'||
+         !(value.token===null||typeof value.token==='string')||value.email!==undefined&&typeof value.email!=='string'){
+        reply(res,400,{error:'Credencial inválida.'});return;
+      }
+      let status;
+      try{status=value.token===null?await setup.signOut(value.provider):await setup.signIn(value.provider,{token:value.token,email:value.email});}
+      catch(error){
+        const known=error instanceof TypeError||isConnectorError(error)||['DiscoverError','CredentialError'].includes(error?.name);
+        reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui testar o token agora.'});
+        return;
+      }
       try{
         live=await setup.connector();
         shared=null;cached=null;cachedNormalized=null;cachedAt=0;

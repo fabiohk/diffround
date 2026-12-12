@@ -127,8 +127,13 @@ dialog::backdrop{background:#10233c9e}
  .entry button{min-height:63px}.tools input{font-size:1rem}.group{margin-top:12px}
  .sheet:has(.narrow-detail) {padding:0}.narrow-detail>.sheet-head{padding:9px 12px}.narrow-detail .inspector-top{padding:13px 12px}
 }
+/* On a phone the rail buttons show only their icons; the name stays for screen readers. */
+@media(max-width:560px){
+ .rail-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .rail-link{padding:4px 8px}
+}
 @media(max-width:380px){
- .rail-link span:last-child{display:none}.nav-item .counter{padding-inline:3px}.statusline b{font-size:.8rem}.refresh{font-size:.8rem}
+ .nav-item .counter{padding-inline:3px}.statusline b{font-size:.8rem}.refresh{font-size:.8rem}
  .entry button{grid-template-columns:28px minmax(0,1fr) auto;gap:6px}
 }
 
@@ -155,6 +160,11 @@ button:disabled{cursor:wait;opacity:.7}
 .connection legend{font-weight:700;padding:0 4px}
 .connection label{font-weight:680;font-size:.85rem}
 .connection textarea{min-height:64px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.connection input{width:100%;min-height:36px;border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:var(--surface)}
+.token-form{display:grid;gap:6px;padding:10px;border-radius:8px;background:var(--panel)}
+.token-form a{color:var(--chip-fg);font-weight:650}
+.login-line{margin:0;font-size:.86rem}.login-line p{margin:0}.login-line.ok b{color:var(--ok)}
+.login-line .sheet-actions{margin-top:6px}
 .prompt-fields textarea+label{margin-top:6px}
 #prompt-state:empty{display:none}
 .agent-launch{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;margin:12px 0;background:var(--panel)}

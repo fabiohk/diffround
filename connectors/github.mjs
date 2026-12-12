@@ -105,7 +105,7 @@ export function githubConnector({repos,token='',publicViewer='',fetchImpl=global
   function failure(status,headers){
     if(status===429||status===403&&(headers?.get('retry-after')||headers?.get('x-ratelimit-remaining')==='0'))
       return new GithubSourceError('rate','O GitHub limitou as leituras. Aguarde um pouco antes de atualizar.'+retryHint(headers));
-    if(status===401)return new GithubSourceError('auth','A credencial do GitHub expirou ou é inválida. Renove o login no terminal e reinicie.');
+    if(status===401)return new GithubSourceError('auth','A credencial do GitHub expirou ou é inválida. Troque o token em Conexões ou renove o login no terminal.');
     if(status===403||status===404)return new GithubSourceError('access','O GitHub não deu acesso a um recurso. Confira o nome e a permissão de leitura.');
     return new GithubSourceError('upstream','O GitHub não respondeu como esperado. Tente atualizar novamente.');
   }
@@ -156,11 +156,13 @@ export function githubConnector({repos,token='',publicViewer='',fetchImpl=global
           if(item.author.toLowerCase()===account.toLowerCase()){
             // Only your own PRs need the merge blockers, so only they pay for the extra reads.
             try{
+              // A fine-grained token cannot read check runs; the merge state and commit statuses still count.
+              const optional=promise=>promise.catch(err=>{if(err.kind==='rate'||err.kind==='auth'||signal.aborted)throw err;return null;});
               const [pull,checks,status]=await Promise.all([get(route,signal),
-                get('/repos/'+repo+'/commits/'+head+'/check-runs?per_page=100',signal),
-                get('/repos/'+repo+'/commits/'+head+'/status?per_page=100',signal)]);
+                optional(get('/repos/'+repo+'/commits/'+head+'/check-runs?per_page=100',signal)),
+                optional(get('/repos/'+repo+'/commits/'+head+'/status?per_page=100',signal))]);
               if(pull.data?.head?.sha?.toLowerCase()===head)item.merge=githubMergeState(pull.data);
-              item.ci=githubCiState(checks.data,status.data);
+              item.ci=checks&&status?githubCiState(checks.data,status.data):'unknown';
             }catch(err){if(err.kind==='rate'||err.kind==='auth'||signal.aborted)throw err;}
           }
           const reviews=[];

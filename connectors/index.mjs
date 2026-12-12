@@ -40,9 +40,9 @@ export function connectorGroup(connectors){
   };
 }
 const credentialHelp={
-  github:'Rode gh auth login no terminal, ou defina DIFFROUND_GITHUB_TOKEN, e reinicie o serve.',
-  gitlab:'Defina DIFFROUND_GITLAB_TOKEN com a permissão read_api e reinicie o serve.',
-  bitbucket:'Defina DIFFROUND_BITBUCKET_TOKEN (e DIFFROUND_BITBUCKET_EMAIL para token Atlassian) e reinicie o serve.'
+  github:'Cole um token do GitHub aqui, ou rode gh auth login no terminal.',
+  gitlab:'Cole um token do GitLab com a permissão read_api aqui.',
+  bitbucket:'Cole um token de API da Atlassian e o e-mail da conta aqui.'
 };
 // Says whether each provider has a credential on this machine. Never returns the credential itself.
 export async function credentialStatus({env=process.env,credentials=Object.fromEntries(providerFlags.map(id=>[id,registry[id][0]]))}={}){
@@ -52,14 +52,14 @@ export async function credentialStatus({env=process.env,credentials=Object.fromE
   }));
   return Object.fromEntries(entries);
 }
-export async function selectConnectors(flags){
+export async function selectConnectors(flags,{env=process.env}={}){
   const selected=providerFlags.filter(id=>flags[id]?.length);
   if(!selected.length)return null;
   if(flags.public&&selected.length>1)throw new Error('O modo --public recebe um login por vez. Escolha só um provedor.');
   const connectors=[];
   for(const id of selected){
     const [credential,create]=registry[id];
-    const settings=await credential({publicOnly:flags.public,viewer:flags.viewer});
+    const settings=await credential({publicOnly:flags.public,viewer:flags.viewer,env});
     connectors.push(create({repos:flags[id],...settings,...(flags.limit!==undefined?{maxOpen:Number(flags.limit)}:{})}));
   }
   return connectorGroup(connectors);

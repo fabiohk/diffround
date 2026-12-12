@@ -34,6 +34,8 @@
     "settings.mjs",
     "setup.mjs",
     "setup.test.mjs",
+    "credential-store.mjs",
+    "credentials.test.mjs",
     "author.test.mjs",
     "discover.test.mjs",
     "agents.mjs",

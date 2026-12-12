@@ -196,26 +196,77 @@ async function uiConnectionRequest(path,body){
   if(!Array.isArray(result.providers)&&!Array.isArray(result.suggestions))throw new Error('Resposta inesperada do servidor local.');
   return result;
 }
+// Where to create a read-only token for each provider, and what it needs. The token is pasted once and sent only to the local server.
+const uiTokenHelp={
+  github:{url:'https://github.com/settings/tokens/new?scopes=repo&description=DiffRound',label:'Criar token no GitHub',
+    text:'Token classic com o escopo repo. Um token fine-grained com leitura em Pull requests, Contents e Commit statuses também serve, mas sem os checks de CI.'},
+  gitlab:{url:'https://gitlab.com/-/user_settings/personal_access_tokens?name=DiffRound&scopes=read_api',label:'Criar token no GitLab',
+    text:'Token pessoal com o escopo read_api.'},
+  bitbucket:{url:'https://id.atlassian.com/manage-profile/security/api-tokens',label:'Criar token na Atlassian',
+    text:'Token de API com read:pullrequest:bitbucket e read:user:bitbucket, mais o e-mail da sua conta Atlassian.'}
+};
+// The demo shows the same screen with a pretend login: nothing is sent or saved.
+const uiDemoSuggestions={github:['atlas/api','atlas/web'],gitlab:['atlas/infra'],bitbucket:['atlas/mobile']};
+let uiDemoSetup={providers:['github','gitlab','bitbucket'].map(id=>({id,repos:[],credential:{found:false,source:null}}))};
+const uiTokenOpen=new Set();
 async function uiConnections(trigger){
-  if(!uiLive)return;
-  try{uiSetup=await uiConnectionRequest('/api/connections/read');}
-  catch(e){uiToast(e.message||'Não consegui ler as conexões.');return;}
+  if(uiLive){
+    try{uiSetup=await uiConnectionRequest('/api/connections/read');}
+    catch(e){uiToast(e.message||'Não consegui ler as conexões.');return;}
+  }else uiSetup=uiDemoSetup;
   uiDialog('connections',null,trigger);
+}
+function uiLoginLine(c){
+  const cred=c.credential||{},id=uiEsc(c.id);
+  const change=(label)=>'<button type="button" class="quiet" data-action="toggle-token" data-provider="'+id+'">'+label+'</button>';
+  if(cred.source==='saved')return '<div class="login-line ok"><p><b>Conectado como '+uiEsc(cred.login||'sua conta')+'.</b> Token salvo só neste computador.</p>'+
+    '<div class="sheet-actions">'+change('Trocar token')+'<button type="button" class="quiet" data-action="forget-token" data-provider="'+id+'">Esquecer token</button></div></div>';
+  if(cred.source==='terminal')return '<p class="login-line ok">Usando o token do terminal (variável de ambiente).</p>';
+  if(cred.source==='cli')return '<div class="login-line ok"><p>Usando seu login do GitHub CLI.</p><div class="sheet-actions">'+change('Usar um token')+'</div></div>';
+  return '<p class="login-line">Cole um token de leitura para entrar. Ele é testado com o '+uiEsc(uiProvider(c.id))+' antes de ser salvo.</p>';
+}
+function uiTokenForm(c){
+  const id=uiEsc(c.id),help=uiTokenHelp[c.id]||{},cred=c.credential||{};
+  const open=!cred.found||uiTokenOpen.has(c.id);
+  if(cred.source==='terminal'||!open)return '';
+  return '<div class="token-form">'+
+    '<label for="token-'+id+'">Token</label>'+
+    '<input id="token-'+id+'" type="password" autocomplete="off" spellcheck="false" placeholder="Cole o token aqui">'+
+    (c.id==='bitbucket'?'<label for="email-'+id+'">E-mail da conta Atlassian</label><input id="email-'+id+'" type="email" autocomplete="off" spellcheck="false" placeholder="voce@exemplo.com">':'')+
+    '<p class="caption">'+uiEsc(help.text||'')+(help.url?' <a href="'+uiEsc(help.url)+'" target="_blank" rel="noopener noreferrer">'+uiEsc(help.label)+'</a>':'')+'</p>'+
+    '<div class="sheet-actions"><button type="button" class="primary" data-action="save-token" data-provider="'+id+'">Testar e entrar</button></div></div>';
 }
 function uiConnectionsHtml(){
   const rows=(uiSetup?.providers??[]).map(c=>{
-    const id=uiEsc(c.id),repos=(Array.isArray(c.repos)?c.repos:[]).join('\n');
-    const login=c.credential?.found?'<p class="caption">Login encontrado neste computador.</p>':
-      '<p class="caption bad">'+uiEsc(c.credential?.help||'Credencial não encontrada.')+'</p>';
-    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+login+
-      '<label for="repos-'+id+'">Repositórios, um por linha (até 5)</label>'+
+    const id=uiEsc(c.id),repos=(Array.isArray(c.repos)?c.repos:[]).join('\n'),found=!!c.credential?.found;
+    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+uiLoginLine(c)+uiTokenForm(c)+
+      (found||repos?'<label for="repos-'+id+'">Repositórios, um por linha (até 5)</label>'+
       '<textarea id="repos-'+id+'" rows="3" spellcheck="false" autocomplete="off" placeholder="'+uiEsc(uiProviderHint[c.id]||'')+'">'+uiEsc(repos)+'</textarea>'+
-      '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar</button>'+
-      (c.credential?.found?'<button type="button" class="secondary" data-action="discover-connection" data-provider="'+id+'">Sugerir pelos meus PRs</button>':'')+
-      (repos?'<button type="button" class="quiet" data-action="remove-connection" data-provider="'+id+'">Remover</button>':'')+'</div></fieldset>';
+      '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar repositórios</button>'+
+      (found?'<button type="button" class="secondary" data-action="discover-connection" data-provider="'+id+'">Sugerir pelos meus PRs</button>':'')+
+      (repos?'<button type="button" class="quiet" data-action="remove-connection" data-provider="'+id+'">Remover</button>':'')+'</div>':'')+'</fieldset>';
   }).join('');
-  return uiHeader('Conexões')+'<p>Escolha os repositórios que o DiffRound acompanha. O login fica no terminal (gh auth login ou variável de ambiente): o navegador nunca recebe um token.</p>'+
+  return uiHeader('Conexões')+'<p>Entre no GitHub, GitLab ou Bitbucket e escolha até 5 repositórios em cada um. '+
+    (uiLive?'Os tokens ficam só neste computador, num arquivo que só você lê, e o navegador nunca recebe um token de volta.':
+      'Esta é a demo: o login é de mentira e nada é enviado ou salvo.')+'</p>'+
     rows+'<p class="caption" id="connection-state" role="status"></p>';
+}
+async function uiDiscover(id,button){
+  const state=uiId('connection-state');
+  if(button)button.disabled=true;
+  state.textContent='Procurando repositórios com PRs seus ou pedidos de revisão…';
+  try{
+    const {suggestions}=uiLive?await uiConnectionRequest('/api/connections/discover',{provider:id}):
+      {suggestions:(uiDemoSuggestions[id]||[]).map(repo=>({repo}))};
+    const box=uiId('repos-'+id);if(!box)return;
+    const current=box.value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
+    const added=suggestions.map(r=>r.repo).filter(r=>!current.some(c=>c.toLowerCase()===r.toLowerCase())).slice(0,Math.max(0,5-current.length));
+    box.value=[...current,...added].join('\n');
+    state.textContent=!suggestions.length?'Não encontrei PRs abertos seus nem pedidos de revisão em '+uiProvider(id)+'.':
+      added.length?'Sugeri '+added.length+(added.length===1?' repositório':' repositórios')+' pelos seus PRs e pedidos de revisão. Confira e salve.':
+      'Os repositórios sugeridos já estão na lista, ou ela já tem 5.';
+  }catch(err){state.textContent=err.message||'Não consegui buscar sugestões agora.';}
+  finally{if(button)button.disabled=false;}
 }
 function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
   const d=uiId('dialog'),s=uiId('sheet');
@@ -429,12 +480,51 @@ uiId('sheet').addEventListener('click',async e=>{
   if(!a||!uiPopup)return;
   const {p,intent}=uiPopup;
   if(a==='close'){uiId('dialog').close();return;}
-  if((a==='save-connection'||a==='remove-connection')&&uiLive&&uiPopup.kind==='connections'){
+  if(a==='toggle-token'&&uiPopup.kind==='connections'){
+    const id=e.target.closest('[data-action]').dataset.provider;
+    if(uiTokenOpen.has(id))uiTokenOpen.delete(id);else uiTokenOpen.add(id);
+    uiId('sheet').innerHTML=uiConnectionsHtml();uiId('token-'+id)?.focus();return;
+  }
+  if((a==='save-token'||a==='forget-token')&&uiPopup.kind==='connections'){
+    const button=e.target.closest('[data-action]'),id=button.dataset.provider,state=uiId('connection-state');
+    const field=uiId('token-'+id),email=uiId('email-'+id);
+    const token=a==='forget-token'?null:(field?.value||'').trim();
+    if(field)field.value='';
+    if(a==='save-token'&&!token){state.textContent='Cole o token antes de testar.';return;}
+    button.disabled=true;state.textContent=a==='save-token'?'Testando o token com o '+uiProvider(id)+'…':'Apagando o token deste computador…';
+    try{
+      let result;
+      if(uiLive)result=await uiConnectionRequest('/api/credentials/write',{provider:id,token,...(email&&email.value.trim()?{email:email.value.trim()}:{})});
+      else{
+        uiDemoSetup={providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,credential:token?{found:true,source:'saved',login:'voce-demo'}:{found:false,source:null}})};
+        result={...uiDemoSetup,login:token?'voce-demo':undefined,active:false};
+      }
+      uiSetup=result;uiTokenOpen.delete(id);
+      if(uiPopup?.kind!=='connections')return;
+      uiId('sheet').innerHTML=uiConnectionsHtml();
+      const now=uiId('connection-state');
+      if(!token){now.textContent='Token apagado deste computador.';if(uiLive&&!result.active){uiConnected=false;void uiLoadRemote();}return;}
+      now.textContent='Conectado como '+(result.login||'sua conta')+'.'+(result.warning?' '+result.warning:'');
+      const row=result.providers.find(c=>c.id===id);
+      if(row&&!row.repos.length)await uiDiscover(id,null);
+      else if(uiLive&&result.active){uiConnected=false;void uiLoadRemote();}
+    }catch(err){
+      button.disabled=false;
+      const now=uiId('connection-state');if(now)now.textContent=err.message||'Não consegui testar o token.';
+    }
+    return;
+  }
+  if((a==='save-connection'||a==='remove-connection')&&uiPopup.kind==='connections'){
     const button=e.target.closest('[data-action]'),id=button.dataset.provider;
     const repos=a==='remove-connection'?null:uiId('repos-'+id).value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
     button.disabled=true;
     try{
-      const result=await uiConnectionRequest('/api/connections/write',{provider:id,repos:repos&&repos.length?repos:null});
+      let result;
+      if(uiLive)result=await uiConnectionRequest('/api/connections/write',{provider:id,repos:repos&&repos.length?repos:null});
+      else{
+        uiDemoSetup={providers:uiDemoSetup.providers.map(c=>c.id!==id?c:{...c,repos:(repos||[]).slice(0,5)})};
+        result={...uiDemoSetup,active:false,warning:'Na demo, as conexões não são salvas.'};
+      }
       uiSetup=result;
       if(uiPopup?.kind!=='connections')return;
       uiId('sheet').innerHTML=uiConnectionsHtml();
@@ -446,20 +536,9 @@ uiId('sheet').addEventListener('click',async e=>{
     }
     return;
   }
-  if(a==='discover-connection'&&uiLive&&uiPopup.kind==='connections'){
-    const button=e.target.closest('[data-action]'),id=button.dataset.provider,state=uiId('connection-state');
-    button.disabled=true;state.textContent='Procurando repositórios com PRs seus ou pedidos de revisão…';
-    try{
-      const {suggestions}=await uiConnectionRequest('/api/connections/discover',{provider:id});
-      const box=uiId('repos-'+id);if(!box)return;
-      const current=box.value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
-      const added=suggestions.map(r=>r.repo).filter(r=>!current.some(c=>c.toLowerCase()===r.toLowerCase())).slice(0,Math.max(0,5-current.length));
-      box.value=[...current,...added].join('\n');
-      state.textContent=!suggestions.length?'Não encontrei PRs abertos seus nem pedidos de revisão em '+uiProvider(id)+'.':
-        added.length?'Sugeri '+added.length+(added.length===1?' repositório':' repositórios')+' pelos seus PRs e pedidos de revisão. Confira e salve.':
-        'Os repositórios sugeridos já estão na lista, ou ela já tem 5.';
-    }catch(err){state.textContent=err.message||'Não consegui buscar sugestões agora.';}
-    finally{button.disabled=false;}
+  if(a==='discover-connection'&&uiPopup.kind==='connections'){
+    const button=e.target.closest('[data-action]');
+    await uiDiscover(button.dataset.provider,button);
     return;
   }
   if(a==='edit-prompts'&&uiLive){uiPromptsSheet(p,uiTrigger,intent);return;}
@@ -566,7 +645,7 @@ window.addEventListener('focus',async()=>{
   }catch{}
 });
 if(uiLive){
-  uiId('prompt-settings').hidden=false;uiId('connections').hidden=false;void uiLoadPrompts();
+  uiId('prompt-settings').hidden=false;void uiLoadPrompts();
   uiDemo=false;uiLocal=uiEmptyMarks();
   uiRaw={schemaVersion:1,viewer:'local',asOf:new Date().toISOString(),prs:[]};
   uiData=normalizeSnapshot(uiRaw,'connecting');
