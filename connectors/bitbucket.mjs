@@ -1,3 +1,4 @@
+import { setting, settingName } from '../settings.mjs';
 import { retryHint } from './rate-limit.mjs';
 const origin='https://api.bitbucket.org';
 const host='bitbucket.org';
@@ -28,9 +29,9 @@ export async function bitbucketCredential({publicOnly=false,viewer='',env=proces
     return {token:'',email:'',publicViewer:uuid(viewer)};
   }
   if(viewer)throw new Error('--viewer do Bitbucket só é aceito no modo público; com credencial, o usuário vem da API.');
-  const token=env.REVIEWBATON_BITBUCKET_TOKEN?.trim()??'';
-  const email=env.REVIEWBATON_BITBUCKET_EMAIL?.trim()??'';
-  if(!token||!validToken(token)||email&&!validEmail(email))throw new BitbucketSourceError('auth','Configure REVIEWBATON_BITBUCKET_TOKEN no terminal e, para token de API Atlassian, REVIEWBATON_BITBUCKET_EMAIL.');
+  const token=setting('BITBUCKET_TOKEN',env)?.trim()??'';
+  const email=setting('BITBUCKET_EMAIL',env)?.trim()??'';
+  if(!token||!validToken(token)||email&&!validEmail(email))throw new BitbucketSourceError('auth','Configure '+settingName('BITBUCKET_TOKEN',env)+' no terminal e, para token de API Atlassian, '+settingName('BITBUCKET_EMAIL',env)+'.');
   return {token,email,publicViewer:''};
 }
 const fields=['next','values.id','values.title','values.state','values.draft','values.author.uuid','values.author.display_name','values.created_on',
@@ -51,7 +52,7 @@ export function bitbucketConnector({repos,token='',email='',publicViewer='',fetc
     return new BitbucketSourceError('upstream','O Bitbucket não respondeu como esperado. Tente atualizar novamente.');
   };
   async function get(path,signal){
-    const headers={Accept:'application/json','User-Agent':'ReviewBaton'};
+    const headers={Accept:'application/json','User-Agent':'DiffRound'};
     if(authorization)headers.Authorization=authorization;
     let response;
     try{response=await fetchImpl(origin+path,{method:'GET',redirect:'error',headers,

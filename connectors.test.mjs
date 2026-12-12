@@ -85,7 +85,7 @@ test('rate limit does not return an empty successful snapshot; dismissals do not
 test('repo allowlist and public-mode identity are explicit',async()=>{
   assert.deepEqual(githubRepositoryList(['Test-Org/Repo','test-org/repo']),['test-org/repo']);
   for(const bad of ['https://github.com/test/repo','test/..','test/repo?x','test/repo/another','test/repo#7'])assert.throws(()=>githubRepositoryList([bad]));
-  const auth=await githubCredential({publicOnly:true,viewer:'someone',env:{REVIEWBATON_GITHUB_TOKEN:'should-not-send'}});
+  const auth=await githubCredential({publicOnly:true,viewer:'someone',env:{DIFFROUND_GITHUB_TOKEN:'should-not-send'}});
   assert.deepEqual(auth,{token:'',publicViewer:'someone'});
   await assert.rejects(()=>githubCredential({publicOnly:true,viewer:'a bad viewer'}),/login/);
 });
@@ -97,9 +97,9 @@ test('dashboard serves local same-origin reads, collapses refreshes, and does no
   await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve);});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const origin='http://127.0.0.1:'+server.address().port;
-  const read=(originHeader=origin)=>fetch(origin+'/api/snapshot',{method:'POST',headers:{Origin:originHeader,'X-ReviewBaton-Request':'1'}});
+  const read=(originHeader=origin)=>fetch(origin+'/api/snapshot',{method:'POST',headers:{Origin:originHeader,'X-DiffRound-Request':'1'}});
   const page=await fetch(origin);
-  assert.equal(page.status,200);assert.match(await page.text(),/name="reviewbaton-local"/);
+  assert.equal(page.status,200);assert.match(await page.text(),/name="diffround-local"/);
   assert.match(page.headers.get('content-security-policy'),/script-src 'sha256-/);
   assert.equal((await fetch(origin+'/api/snapshot')).status,404);
   assert.equal((await read('https://other.example')).status,403);

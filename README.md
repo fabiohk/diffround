@@ -57,8 +57,8 @@ enquanto `brief` e `explain` retornam texto por padrão e aceitam `--json`.
 ## Conectar uma vez, usar na CLI e no dashboard
 
 Instale a partir do checkout: `npm pack` e
-`npm install -g ./review-baton-0.8.0.tgz`. O nome do pacote ainda é
-`review-baton`. Você também pode trocar `diffround` por `node cli.mjs`.
+`npm install -g ./diffround-0.9.0.tgz`. Você também pode trocar `diffround`
+por `node cli.mjs`.
 
 ```sh
 # GitHub: aproveite o login local do GitHub CLI.
@@ -77,9 +77,12 @@ diffround serve
 `connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
 Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
 da origem. `diffround disconnect bitbucket` tira apenas o provedor do perfil
-local. O app guarda a seleção (não os tokens), em `$XDG_CONFIG_HOME/review-baton`
-ou `~/.config/review-baton` no Unix, `%APPDATA%/review-baton` no Windows.
-É possível escolher um diretório com `REVIEWBATON_CONFIG_DIR` absoluto.
+local. O app guarda a seleção (não os tokens), em `$XDG_CONFIG_HOME/diffround`
+ou `~/.config/diffround` no Unix, `%APPDATA%/diffround` no Windows.
+É possível escolher um diretório com `DIFFROUND_CONFIG_DIR` absoluto.
+Um perfil antigo em `review-baton` continua sendo usado enquanto não existir
+a pasta `diffround`, e as variáveis `REVIEWBATON_*` valem quando a
+equivalente `DIFFROUND_*` não estiver definida.
 
 ```sh
 diffround inbox take next           # o dashboard mostra em Acompanhando
@@ -97,9 +100,9 @@ ou passe `--input arquivo.json` a um comando de fila da CLI.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
-| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `REVIEWBATON_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. CI não coletado. |
-| GitLab.com | `REVIEWBATON_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Não infere histórico ou retorno. |
-| Bitbucket Cloud | `REVIEWBATON_BITBUCKET_EMAIL` + `REVIEWBATON_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:pullrequest:bitbucket` e `read:user:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | Autor e revisores visíveis. Atribuição não prova que o PR ainda não foi revisado. Histórico, CI e retorno não confirmados. |
+| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. CI não coletado. |
+| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Não infere histórico ou retorno. |
+| Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:pullrequest:bitbucket` e `read:user:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | Autor e revisores visíveis. Atribuição não prova que o PR ainda não foi revisado. Histórico, CI e retorno não confirmados. |
 
 Para um teste público de GitLab, use seu login em `--viewer`; para
 Bitbucket, use o UUID da conta, com ou sem chaves. As variáveis de token

@@ -13,7 +13,7 @@ const record={id:23,title:'Add lock-free parsing',state:'OPEN',draft:false,
   created_on:'2026-12-08T00:00:00Z',description:'unrelated PR body'};
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
 test('Bitbucket credential selects scoped tokens with email or Bearer, public mode ignores credentials',async()=>{
-  const env={REVIEWBATON_BITBUCKET_TOKEN:'fake-token',REVIEWBATON_BITBUCKET_EMAIL:'owner@example.org'};
+  const env={DIFFROUND_BITBUCKET_TOKEN:'fake-token',DIFFROUND_BITBUCKET_EMAIL:'owner@example.org'};
   assert.deepEqual(await bitbucketCredential({env}),{token:'fake-token',email:'owner@example.org',publicViewer:''});
   assert.deepEqual(await bitbucketCredential({env,publicOnly:true,viewer:'{'+me.toUpperCase()+'}'}),{token:'',email:'',publicViewer:me});
   await assert.rejects(bitbucketCredential({publicOnly:true,viewer:'plain-name'}),/UUID/);

@@ -1,20 +1,27 @@
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { providerFlags, validateProjectRefs } from './connectors/index.mjs';
+import { settingName } from './settings.mjs';
 
 const MAX_BYTES=16384;
 
-export function configDirectory(env=process.env, platform=process.platform, home=homedir()) {
-  const override=env.REVIEWBATON_CONFIG_DIR;
+export const APP_DIR='diffround';
+export const LEGACY_APP_DIR='review-baton';
+
+export function configDirectory(env=process.env, platform=process.platform, home=homedir(), exists=existsSync) {
+  const name=settingName('CONFIG_DIR',env), override=env[name];
   if(override!==undefined){
-    if(!isAbsolute(override))throw new Error('REVIEWBATON_CONFIG_DIR deve ser um caminho absoluto.');
+    if(!isAbsolute(override))throw new TypeError(name+' deve ser um caminho absoluto.');
     return override;
   }
   const base=platform==='win32'?env.APPDATA:env.XDG_CONFIG_HOME;
-  return join(base&&isAbsolute(base)?base:platform==='win32'?join(home,'AppData','Roaming'):join(home,'.config'),'review-baton');
+  const root=base&&isAbsolute(base)?base:platform==='win32'?join(home,'AppData','Roaming'):join(home,'.config');
+  // Keep using a profile created before the rename instead of starting empty.
+  const current=join(root,APP_DIR), legacy=join(root,LEGACY_APP_DIR);
+  return !exists(current)&&exists(legacy)?legacy:current;
 }
 
 function validateConnections(raw) {

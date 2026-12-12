@@ -1,14 +1,14 @@
 {
-  "name": "review-baton",
-  "version": "0.8.0",
+  "name": "diffround",
+  "version": "0.9.0",
   "description": "DiffRound: local, provider-neutral code review inbox, CLI and optional MCP",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "review-baton": "./cli.mjs",
-    "diffround": "./cli.mjs"
+    "diffround": "./cli.mjs",
+    "review-baton": "./cli.mjs"
   },
   "files": [
     "app.js",
@@ -31,6 +31,7 @@
     "sources.mjs",
     "providers-example.json",
     "local-config.mjs",
+    "settings.mjs",
     "queue-marks.mjs",
     "mcp.mjs",
     "mcp.test.mjs",
