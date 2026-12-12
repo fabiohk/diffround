@@ -39,6 +39,19 @@ export function connectorGroup(connectors){
     }
   };
 }
+const credentialHelp={
+  github:'Rode gh auth login no terminal, ou defina DIFFROUND_GITHUB_TOKEN, e reinicie o serve.',
+  gitlab:'Defina DIFFROUND_GITLAB_TOKEN com a permissão read_api e reinicie o serve.',
+  bitbucket:'Defina DIFFROUND_BITBUCKET_TOKEN (e DIFFROUND_BITBUCKET_EMAIL para token Atlassian) e reinicie o serve.'
+};
+// Says whether each provider has a credential on this machine. Never returns the credential itself.
+export async function credentialStatus({env=process.env,credentials=Object.fromEntries(providerFlags.map(id=>[id,registry[id][0]]))}={}){
+  const entries=await Promise.all(providerFlags.map(async id=>{
+    try{await credentials[id]({env});return [id,{found:true}];}
+    catch{return [id,{found:false,help:credentialHelp[id]}];}
+  }));
+  return Object.fromEntries(entries);
+}
 export async function selectConnectors(flags){
   const selected=providerFlags.filter(id=>flags[id]?.length);
   if(!selected.length)return null;

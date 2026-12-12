@@ -182,6 +182,36 @@ function uiPromptsSheet(p,trigger,intent){
     }
   });
 }
+let uiSetup=null;
+const uiProviderHint={github:'dono/repo',gitlab:'grupo/projeto',bitbucket:'workspace/repo'};
+async function uiConnectionRequest(path,body){
+  const res=await fetch(path,{method:'POST',cache:'no-store',headers:{'X-DiffRound-Request':'1',...(body?{'Content-Type':'application/json'}:{})},
+    ...(body?{body:JSON.stringify(body)}:{})});
+  const result=await res.json();
+  if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui salvar a conexão.');
+  if(!Array.isArray(result.providers))throw new Error('Resposta inesperada do servidor local.');
+  return result;
+}
+async function uiConnections(trigger){
+  if(!uiLive)return;
+  try{uiSetup=await uiConnectionRequest('/api/connections/read');}
+  catch(e){uiToast(e.message||'Não consegui ler as conexões.');return;}
+  uiDialog('connections',null,trigger);
+}
+function uiConnectionsHtml(){
+  const rows=(uiSetup?.providers??[]).map(c=>{
+    const id=uiEsc(c.id),repos=(Array.isArray(c.repos)?c.repos:[]).join('\n');
+    const login=c.credential?.found?'<p class="caption">Login encontrado neste computador.</p>':
+      '<p class="caption bad">'+uiEsc(c.credential?.help||'Credencial não encontrada.')+'</p>';
+    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+login+
+      '<label for="repos-'+id+'">Repositórios, um por linha (até 5)</label>'+
+      '<textarea id="repos-'+id+'" rows="3" spellcheck="false" autocomplete="off" placeholder="'+uiEsc(uiProviderHint[c.id]||'')+'">'+uiEsc(repos)+'</textarea>'+
+      '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar</button>'+
+      (repos?'<button type="button" class="quiet" data-action="remove-connection" data-provider="'+id+'">Remover</button>':'')+'</div></fieldset>';
+  }).join('');
+  return uiHeader('Conexões')+'<p>Escolha os repositórios que o DiffRound acompanha. O login fica no terminal (gh auth login ou variável de ambiente): o navegador nunca recebe um token.</p>'+
+    rows+'<p class="caption" id="connection-state" role="status"></p>';
+}
 function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
   const d=uiId('dialog'),s=uiId('sheet');
   if(!d.open)uiTrigger=trigger;
@@ -202,6 +232,8 @@ function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
       '<li class="split"><div><b>Dashboard</b><span>Consulta os conectores no processo local.</span></div><div><b>CLI</b><span>Usa as mesmas origens e marcações da fila.</span></div></li>'+
       '<li><b>Contexto pro agente</b><span>CLI e MCP opcional leem contexto e instruções configuráveis. Nenhum agente é executado.</span></li></ol>'+
       '<p class="caption">Credenciais ficam no processo local, fora do navegador e do contexto exportado.</p>';
+  }else if(kind==='connections'){
+    s.innerHTML=uiConnectionsHtml();
   }else if(kind==='source'){
     const githubActions=uiLive?uiAction('remote','Atualizar conectores','primary'):'';
     s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiConnected?'Conectores somente leitura. O processo local busca os PRs ou MRs; a aba não recebe credenciais.':
@@ -292,6 +324,7 @@ for(const id of ['repo','origin','sort','search'])uiId(id).addEventListener(id==
 uiId('architecture').addEventListener('click',()=>uiDialog('architecture'));
 uiId('prompt-settings').addEventListener('click',e=>uiPromptsSheet(null,e.currentTarget));
 uiId('source').addEventListener('click',()=>uiDialog('source'));
+uiId('connections').addEventListener('click',e=>void uiConnections(e.currentTarget));
 uiId('refresh').addEventListener('click',()=>{
   if(uiLive){void uiLoadRemote();return;}
   if(!uiDemo){uiId('snapshot').click();return;}
@@ -309,6 +342,23 @@ uiId('sheet').addEventListener('click',async e=>{
   if(!a||!uiPopup)return;
   const {p,intent}=uiPopup;
   if(a==='close'){uiId('dialog').close();return;}
+  if((a==='save-connection'||a==='remove-connection')&&uiLive&&uiPopup.kind==='connections'){
+    const button=e.target.closest('[data-action]'),id=button.dataset.provider;
+    const repos=a==='remove-connection'?null:uiId('repos-'+id).value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
+    button.disabled=true;
+    try{
+      const result=await uiConnectionRequest('/api/connections/write',{provider:id,repos:repos&&repos.length?repos:null});
+      uiSetup=result;
+      if(uiPopup?.kind!=='connections')return;
+      uiId('sheet').innerHTML=uiConnectionsHtml();
+      uiId('connection-state').textContent=result.warning||(result.active?'Conexão salva. Buscando sua fila…':'Conexão salva. Falta o login para começar a buscar.');
+      if(result.active){uiConnected=false;void uiLoadRemote();}
+    }catch(err){
+      button.disabled=false;
+      const state=uiId('connection-state');if(state)state.textContent=err.message||'Não consegui salvar a conexão.';
+    }
+    return;
+  }
   if(a==='edit-prompts'&&uiLive){uiPromptsSheet(p,uiTrigger,intent);return;}
   if(a==='return-packet'&&p){uiDialog('packet',p,uiTrigger,intent);return;}
   if(a==='save-prompts'&&uiLive&&uiPopup.kind==='prompts'){
@@ -368,6 +418,11 @@ async function uiLoadRemote(){
     const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
     const result=await res.json();
     if(id!==uiSyncVersion)return;
+    if(!res.ok&&result.setup===true){
+      uiStatus='Conecte um repositório para ver sua fila.';
+      if(!uiId('dialog').open)void uiConnections(uiId('connections'));
+      return;
+    }
     if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui atualizar a fila.');
     if(!['github','gitlab','bitbucket','connected'].includes(result.connector))throw new Error('Fonte inesperada no servidor local.');
     const normalized=normalizeSnapshot(result.snapshot,result.connector+'-live');
@@ -401,7 +456,7 @@ window.addEventListener('focus',async()=>{
   }catch{}
 });
 if(uiLive){
-  uiId('prompt-settings').hidden=false;void uiLoadPrompts();
+  uiId('prompt-settings').hidden=false;uiId('connections').hidden=false;void uiLoadPrompts();
   uiDemo=false;uiLocal=uiEmptyMarks();
   uiRaw={schemaVersion:1,viewer:'local',asOf:new Date().toISOString(),prs:[]};
   uiData=normalizeSnapshot(uiRaw,'connecting');

@@ -151,5 +151,9 @@ button:disabled{cursor:wait;opacity:.7}
 .prompt-fields{display:grid;gap:5px}
 .prompt-fields label{font-weight:680;font-size:.85rem}
 .prompt-fields textarea{min-height:76px}
+.connection{display:grid;gap:6px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.connection legend{font-weight:700;padding:0 4px}
+.connection label{font-weight:680;font-size:.85rem}
+.connection textarea{min-height:64px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .prompt-fields textarea+label{margin-top:6px}
 #prompt-state:empty{display:none}

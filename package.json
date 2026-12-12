@@ -32,6 +32,8 @@
     "providers-example.json",
     "local-config.mjs",
     "settings.mjs",
+    "setup.mjs",
+    "setup.test.mjs",
     "queue-marks.mjs",
     "mcp.mjs",
     "mcp.test.mjs",

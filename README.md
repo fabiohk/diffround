@@ -95,6 +95,12 @@ diffround inbox now
 diffround serve
 ```
 
+Prefere clicar? Rode só `diffround serve`. Sem nenhum repositório salvo, o
+dashboard abre a tela **Conexões**: ela mostra, por provedor, se o login local
+foi encontrado e recebe até cinco repositórios, um por linha. O login continua
+no terminal (`gh auth login` ou as variáveis abaixo); o navegador nunca recebe
+um token, só a lista de repositórios.
+
 `connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
 Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
 da origem. `diffround disconnect bitbucket` tira apenas o provedor do perfil
@@ -113,8 +119,9 @@ diffround serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit
 ```
 
 `serve` imprime a página local. Ela consulta as mesmas origens e lê as
-marcações ao atualizar ou ao voltar para a janela. Conexões mudam ao
-reiniciar `serve`. JSON é opcional para exportar ou trabalhar offline.
+marcações ao atualizar ou ao voltar para a janela. Conexões salvas em
+**Conexões** valem na hora; as feitas por `diffround connect` valem ao
+reiniciar `serve`. Com flags de provedor, a tela Conexões fica oculta. JSON é opcional para exportar ou trabalhar offline.
 Para experimentar no dashboard sem usar o perfil, execute `diffround serve --demo`.
 Para snapshots, use **Fonte de dados → Abrir snapshot JSON** no navegador
 ou passe `--input arquivo.json` a um comando de fila da CLI.
