@@ -130,3 +130,19 @@ test('grouped sources preserve reviewer identity per forge and never replace a p
   assert.equal(data.prs.find(p=>p.identity.provider==='gitlab').viewer,'gl-viewer');
   await assert.rejects(()=>connectorGroup([github,{...other,read:async()=>{throw new Error('connection down');}}]).read(),/connection down/);
 });
+
+test('rate-limit messages say when a refresh can work again',async()=>{
+  const { retryHint } = await import('./connectors/rate-limit.mjs');
+  const now=Date.UTC(2026,11,12,12,0,0);
+  const headers=values=>new Headers(values);
+  assert.equal(retryHint(headers({'retry-after':'30'}),now),' Tente de novo em cerca de 1 minuto.');
+  assert.equal(retryHint(headers({'x-ratelimit-reset':String(now/1000+600)}),now),' Tente de novo em cerca de 10 minutos.');
+  assert.equal(retryHint(headers({'ratelimit-reset':String(now/1000+125)}),now),' Tente de novo em cerca de 3 minutos.');
+  for(const bad of [{},{'retry-after':'soon'},{'x-ratelimit-reset':String(now/1000-5)},{'retry-after':'999999'}])
+    assert.equal(retryHint(headers(bad),now),'');
+  assert.equal(retryHint(undefined,now),'');
+  const reset=String(Math.floor(Date.now()/1000)+300);
+  const limited=githubConnector({repos:['o/r'],token:'t',fetchImpl:async()=>new Response('{}',{status:403,
+    headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':reset}})});
+  await assert.rejects(()=>limited.read(),e=>e.kind==='rate'&&/cerca de [45] minutos/.test(e.message));
+});

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { latestReview } from '../engine.mjs';
+import { retryHint } from './rate-limit.mjs';
 
 const api='https://api.github.com';
 const gitCloud='github.com';
@@ -76,7 +77,7 @@ export function githubConnector({repos,token='',publicViewer='',fetchImpl=global
   if(!isPositive(maxOpen)||maxOpen>50||!isPositive(maxReviewPages)||maxReviewPages>5)throw new Error('Limites inválidos para o conector.');
   function failure(status,headers){
     if(status===429||status===403&&(headers?.get('retry-after')||headers?.get('x-ratelimit-remaining')==='0'))
-      return new GithubSourceError('rate','O GitHub limitou as leituras. Aguarde um pouco antes de atualizar.');
+      return new GithubSourceError('rate','O GitHub limitou as leituras. Aguarde um pouco antes de atualizar.'+retryHint(headers));
     if(status===401)return new GithubSourceError('auth','A credencial do GitHub expirou ou é inválida. Renove o login no terminal e reinicie.');
     if(status===403||status===404)return new GithubSourceError('access','O GitHub não deu acesso a um recurso. Confira o nome e a permissão de leitura.');
     return new GithubSourceError('upstream','O GitHub não respondeu como esperado. Tente atualizar novamente.');
