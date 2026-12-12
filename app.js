@@ -25,7 +25,7 @@ const uiViews={
   archive:{name:'Fora da fila',title:'Fora da fila',description:'Aprovações, itens ocultos e mudanças que não pedem ação sua.',icon:'archive'}
 };
 const uiGroups={
-  now:[['returning','Voltaram pra você'],['first','Ainda pra revisar']],
+  now:[['returning','Voltaram pra você'],['mine','Seus PRs pedem você'],['first','Ainda pra revisar']],
   watch:[['owned','Você assumiu'],['waiting','Na vez do autor'],['authored','Seus PRs'],['release','Releases abertas'],['reviewing','Outras em revisão']],
   archive:[['approved','Você aprovou'],['hidden','Ocultos por você'],['outside','Sem ação sua']]
 };
@@ -74,7 +74,8 @@ function uiEntry(p){
     '<span class="entry-meta"><b>'+uiEsc(p.repo)+' #'+p.number+'</b><span>'+uiEsc(p.authorLabel||p.author||'Sem autoria')+'</span>'+
     '<span>'+uiEsc(uiProvider(p.identity.provider))+'</span></span></span><span class="entry-tail">'+
     (delta?'<span class="delta" aria-label="'+delta+(delta===1?' commit novo':' commits novos')+'">+'+delta+' '+(delta===1?'commit':'commits')+'</span>':'')+
-    (p.ci==='failed'?'<span class="bad">CI falhou</span>':!delta&&uiAge(p)?'<span>'+uiAge(p)+'</span>':'')+'</span></button></div>';
+    (p.ci==='failed'?'<span class="bad">CI falhou</span>':p.step&&p.yours?'<span class="'+(p.step.kind==='ready'?'ok':'bad')+'">'+uiEsc(p.step.label)+'</span>':
+      !delta&&uiAge(p)?'<span>'+uiAge(p)+'</span>':'')+'</span></button></div>';
 }
 function uiWhy(p){
   if(p.hidden)return 'Você ocultou este PR. Restaure para que ele volte à fila correspondente.';
@@ -91,11 +92,11 @@ function uiInspect(p){
   const size=p.size?('+'+uiFew(p.size.additions)+' / −'+uiFew(p.size.deletions)):'Não informado';
   const approved=p.approvals===null?'Não informado':String(p.approvals.length)+(p.approvalsRequired===null?'':'/'+p.approvalsRequired);
   let lane=p.hidden?'OCULTO':p.taken?'EM ANDAMENTO':p.lane==='again'?'VOLTOU PRA VOCÊ':
-    p.lane==='author'?'COM O AUTOR':p.release?'RELEASE':p.own?'SEU PR':p.approved?'APROVADO':p.pending?'PARA REVISAR':'CONTEXTO';
+    p.lane==='author'?'COM O AUTOR':p.release?'RELEASE':p.step?'SEU PR · '+p.step.label.toUpperCase():p.own?'SEU PR':p.approved?'APROVADO':p.pending?'PARA REVISAR':'CONTEXTO';
   return '<div data-current="'+uiEsc(p.key)+'"><header class="inspector-top"><div class="eyebrow">'+lane+'</div>'+
     '<h2>'+uiEsc(p.title)+'</h2><p>'+uiEsc(p.repo)+' #'+p.number+' · '+uiEsc(uiProvider(p.identity.provider))+' · '+uiEsc(p.authorLabel||p.author||'Sem autoria')+
     (p.base?' · base '+uiEsc(p.base):'')+'</p></header><div class="inspect-body"><div class="inspect-block">'+
-    '<h3>Por que este PR aparece aqui?</h3><p>'+uiEsc(uiWhy(p))+'</p>'+
+    '<h3>'+(p.yours?'O que falta pra você':p.step?'Com quem está':'Por que este PR aparece aqui?')+'</h3><p>'+uiEsc(uiWhy(p))+'</p>'+
     '<dl class="facts"><div><dt>CI</dt><dd class="'+(p.ci==='failed'?'bad':p.ci==='passed'?'ok':'')+'">'+uiCI(p)+'</dd></div>'+
     '<div><dt>Aprovações</dt><dd>'+approved+'</dd></div><div><dt>Linhas</dt><dd>'+size+'</dd></div></dl></div>'+
     (c?'<div class="inspect-block"><h3>Cobertura da release</h3><p>'+c.covered.length+' de '+c.total+' mudanças já aprovadas por você</p>'+
