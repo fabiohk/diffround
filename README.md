@@ -4,6 +4,19 @@ Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem as mesmas
 origens e compartilham a fila local. Escolha o que revisar, acompanhe o que voltou e prepare o contexto
 para um agente sem publicar comentários nem alterar o servidor Git.
 
+## Comece em 2 minutos
+
+Precisa do Node 22 ou mais novo.
+
+```sh
+npm install -g github:fabiohk/diffround
+diffround start
+```
+
+`start` abre o dashboard no navegador. Em **Conexões**, entre no GitHub,
+GitLab ou Bitbucket e escolha os repositórios; a fila aparece na hora.
+Enquanto o repositório for privado, a instalação usa o seu acesso do git a ele.
+
 ## Veja funcionando
 
 As imagens usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
@@ -121,13 +134,14 @@ se `demo.html` foi reconstruído com `npm run build` depois de mudar o código.
 
 ## Conectar uma vez, usar na CLI e no dashboard
 
-Instale a partir do checkout: `npm pack` e
-`npm install -g ./diffround-0.9.0.tgz`. Você também pode trocar `diffround`
-por `node cli.mjs`.
+Instale com `npm install -g github:fabiohk/diffround`, ou a partir do
+checkout com `npm pack` e `npm install -g ./diffround-0.9.0.tgz`. Você também
+pode trocar `diffround` por `node cli.mjs`.
 
 ### Pelo dashboard
 
-1. Rode `diffround serve` e abra o endereço que ele imprimir.
+1. Rode `diffround start`, que abre o dashboard no navegador. `diffround serve`
+   faz o mesmo sem abrir o navegador.
 2. Em **Conexões**, entre no provedor:
    - **GitHub**: clique em **Entrar com GitHub**, abra github.com/login/device,
      digite o código que aparece e aprove. Sem criar token nenhum.

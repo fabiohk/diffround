@@ -38,6 +38,8 @@
     "credentials.test.mjs",
     "github-device.test.mjs",
     "site.mjs",
+    "browser.mjs",
+    "browser.test.mjs",
     "site.test.mjs",
     "author.test.mjs",
     "discover.test.mjs",
