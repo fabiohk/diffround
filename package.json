@@ -37,6 +37,8 @@
     "credential-store.mjs",
     "credentials.test.mjs",
     "github-device.test.mjs",
+    "site.mjs",
+    "site.test.mjs",
     "author.test.mjs",
     "discover.test.mjs",
     "agents.mjs",
@@ -58,6 +60,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
+    "site": "node build.mjs && node site.mjs",
     "test": "node --test *.test.mjs test.mjs",
     "prepack": "npm run build",
     "demo:cli": "node scripts/demo-cli.mjs",
