@@ -15,7 +15,7 @@ import { connectionFlags, readConnections, saveConnection } from './local-config
 import { readPrompts, writePrompts } from './prompts.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
 import { localEnvironment, saveCredential } from './credential-store.mjs';
-const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | logout <provedor> | discover <provedor> [--json]\n     diffround serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
+const localHelp = '\nConfiguração local: diffround connect <github|gitlab|bitbucket> grupo/repo [grupo/outro]\n     diffround connections [--check] [--json] | disconnect <provedor> | logout <provedor> | discover <provedor> [--json]\n     diffround start (abre o dashboard no navegador) | serve [--demo] | mcp | prompt <show|set|reset> <review|explain> [--file caminho]';
 const githubHelp = '\nConectores: --github dono/repo, --gitlab grupo/projeto ou --bitbucket workspace/repo (repetíveis).\nGitHub usa gh auth login; demais usam credencial local. Um provedor público por vez com --public --viewer IDENTIDADE.\nDashboard: diffround serve --github dono/repo [--port 4782] [--limit 10]';
 const help = 'Uso: node cli.mjs [list|next] [--lane first|again|author|other] [--repo atlas/api] [--stack TypeScript] [--query TEXTO] [--origin origem@host] [--json]\n     node cli.mjs inbox [now|watch|archive|next] [--input snapshot.json] [--json]\n     node cli.mjs inbox <take|return|hide|restore> <id|next>\n     node cli.mjs [review|active|approved|releases|mine|metrics] [--repo projeto] [--input snapshot.json] [--json]\n     node cli.mjs [brief|explain|context] <projeto#123|origem@host/projeto#id|next> [--json]; fonte opcional: --input arquivo.json\n     node cli.mjs open <projeto#123|next> [--agent claude-code|claude-desktop|codex|opencode] [--dir /caminho/do/clone] [--explain] [--json]\n     node cli.mjs watch [--once] [--new] [--reviews] [--interval 2m] [--timeout 30m] [--repo projeto] [--json]\n     node cli.mjs trophies [--json]' + localHelp + githubHelp;
 const markActions={take:['taken',true],return:['taken',false],hide:['hidden',true],restore:['hidden',false]};
@@ -46,9 +46,9 @@ try {
     if(values.input&&hasSource)throw new Error('Escolha --input ou conectores diretos, nunca os dois.');
     if(!hasSource&&(values.public||values.viewer||values.limit!==undefined))throw new Error('Estas opções exigem um conector.');
     if(values.limit!==undefined&&(!/^\d{1,2}$/.test(values.limit)||Number(values.limit)<1||Number(values.limit)>20))throw new Error('O limite deve ficar entre 1 e 20 mudanças, por repositório.');
-    if(values.port!==undefined&&cmd!=='serve')throw new Error('--port é uma opção de serve.');
+    if(values.port!==undefined&&!['serve','start'].includes(cmd))throw new Error('--port é uma opção de serve.');
     const fromProfile=!providerFlags.some(id=>rawValues[id]?.length);
-    if(hasSource&&cmd!=='mcp'&&!(cmd==='serve'&&fromProfile))connection=await selectConnectors(values,{env:await localEnvironment()});
+    if(hasSource&&cmd!=='mcp'&&!(['serve','start'].includes(cmd)&&fromProfile))connection=await selectConnectors(values,{env:await localEnvironment()});
     if(cmd==='mcp'){
       if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','limit','input','demo'].includes(key)))throw new Error(help);
       const {serveMcp}=await import('./mcp.mjs');
@@ -57,7 +57,7 @@ try {
         if(hasSource&&!connection)connection=await selectConnectors(values,{env:await localEnvironment()});
         return loadSource(values.input);
       }});
-    }else if(cmd==='serve'){
+    }else if(cmd==='serve'||cmd==='start'){
       if(positionals.length!==1||Object.keys(values).some(key=>![...providerFlags,'public','viewer','port','limit','demo'].includes(key)))throw new Error(help);
       // Without --demo the dashboard can also set up connections, so it starts even with none saved.
       const setup=!values.demo&&fromProfile?(await import('./setup.mjs')).createSetup():null;
@@ -65,6 +65,12 @@ try {
       if(values.port!==undefined&&!/^\d{1,5}$/.test(values.port))throw new Error('Informe uma porta válida.');
       const {url}=await serveDashboard({connector:connection,offlineDemo:values.demo,setup,port:values.port===undefined?4782:Number(values.port)});
       console.log('DiffRound · abra '+url);
+      // start = serve + open the browser, so getting going is one command.
+      if(cmd==='start'){
+        const {openBrowser}=await import('./browser.mjs');
+        if(!await openBrowser(url))console.log('Não consegui abrir o navegador. Copie o endereço acima.');
+        else if(setup&&!connection)console.log('Clique em Conexões para entrar no GitHub, GitLab ou Bitbucket.');
+      }
     } else if (['context','brief','explain','open'].includes(cmd)) {
       const [, target] = positionals;
       if (positionals.length !== 2 || !(target==='next' || /^(?:[a-z0-9-]+@[a-z0-9.:-]+\/)?[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)+#[a-z0-9_-]+$/i.test(target??''))) throw new Error('Informe projeto#123, origem@host/projeto#id ou next.');
