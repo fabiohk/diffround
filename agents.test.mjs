@@ -29,15 +29,20 @@ test('Claude Desktop gets a code link with the folder; Codex and opencode get re
   assert.equal(agentLaunch('claude-desktop', {prompt}).command, null);
   const codex = agentLaunch('codex', {prompt, dir: '/srv/api'});
   assert.equal(codex.link, null);
+  const app = new URL(codex.app);
+  assert.equal(app.href.startsWith('codex://new?'), true);
+  assert.equal(app.searchParams.get('prompt'), prompt);
+  assert.equal(app.searchParams.get('path'), '/srv/api');
+  assert.equal(agentLaunch('codex', {prompt: 'x'.repeat(9000)}).app, null);
   assert.match(codex.command, /^codex -C '\/srv\/api' -s read-only -a on-request '/);
-  assert.match(agentLaunch('opencode', {prompt, dir: '/srv/api'}).command, /^opencode '\/srv\/api' --prompt '/);
-  assert.match(agentLaunch('opencode', {prompt}).command, /^opencode --prompt '/);
+  assert.match(agentLaunch('opencode', {prompt, dir: '/srv/api'}).command, /^opencode '\/srv\/api' --agent plan --prompt '/);
+  assert.match(agentLaunch('opencode', {prompt}).command, /^opencode --agent plan --prompt '/);
 });
 
 test('commands quote the instruction so the shell passes it unchanged', () => {
   const hostile = "x'; touch /tmp/pwned; echo '$(id) `id` \\ \"";
   const {command} = agentLaunch('opencode', {prompt: hostile});
-  const quoted = command.slice('opencode --prompt '.length);
+  const quoted = command.slice('opencode --agent plan --prompt '.length);
   assert.equal(execFileSync('sh', ['-c', 'printf %s ' + quoted], {encoding: 'utf8'}), hostile);
 });
 

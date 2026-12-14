@@ -39,6 +39,8 @@
     "github-device.test.mjs",
     "site.mjs",
     "browser.mjs",
+    "terminal.mjs",
+    "terminal.test.mjs",
     "browser.test.mjs",
     "site.test.mjs",
     "author.test.mjs",

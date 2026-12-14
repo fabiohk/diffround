@@ -3,7 +3,7 @@
 // in the local profile; the browser never gets a token back.
 import { credentialStatus, providerFlags, selectConnectors, validateProjectRefs } from './connectors/index.mjs';
 import { readConnections, saveConnection } from './local-config.mjs';
-import { discoverRepositories } from './connectors/discover.mjs';
+import { discoverRepositories, listRepositories } from './connectors/discover.mjs';
 import { whoAmI } from './connectors/identity.mjs';
 import { cleanCredential, credentialEnvironment, credentialSource, localCredentialStore } from './credential-store.mjs';
 import { DeviceFlowError, githubClientId, pollDeviceFlow, startDeviceFlow } from './connectors/github-device.mjs';
@@ -11,7 +11,7 @@ import { DeviceFlowError, githubClientId, pollDeviceFlow, startDeviceFlow } from
 // credentialStore is where saved tokens live: { read(), save(provider, value|null) }. Locally that is a file only you can
 // read; a cloud version would pass a server-side store with the same two methods and keep everything else.
 export function createSetup({read=readConnections,save=saveConnection,select=selectConnectors,credentials=credentialStatus,
-  discover=discoverRepositories,credentialStore=localCredentialStore,readSaved=()=>credentialStore.read(),
+  discover=discoverRepositories,list=listRepositories,credentialStore=localCredentialStore,readSaved=()=>credentialStore.read(),
   store=(id,value)=>credentialStore.save(id,value),identify=whoAmI,base=process.env,
   device={start:startDeviceFlow,poll:pollDeviceFlow},clientId=githubClientId(base),now=Date.now}={}){
   const environment=async()=>{const saved=await readSaved();return {saved,env:credentialEnvironment(saved,base)};};
@@ -23,6 +23,12 @@ export function createSetup({read=readConnections,save=saveConnection,select=sel
       if(!providerFlags.includes(id))throw new TypeError('Escolha github, gitlab ou bitbucket.');
       const {env}=await environment();
       return {provider:id,suggestions:await discover(id,{env})};
+    },
+    // The repositories your account can reach, for the pick list; nothing is saved here either.
+    async repositories(id){
+      if(!providerFlags.includes(id))throw new TypeError('Escolha github, gitlab ou bitbucket.');
+      const {env}=await environment();
+      return {provider:id,repositories:await list(id,{env})};
     },
     async status(){
       const [connections,{saved,env}]=await Promise.all([read(),environment()]);

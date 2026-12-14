@@ -31,8 +31,9 @@ autor e montar o contexto pro agente.
 | ![Dashboard no tema escuro](docs/demo/dashboard-dark.png) | ![Dashboard no celular](docs/demo/dashboard-phone.png) |
 
 **Abrir no agente**: Claude Code e Claude Desktop abrem com a instrução já
-preenchida; Codex e opencode ganham um comando pronto pra colar. A instrução
-já vem com os limites de somente leitura.
+preenchida; Codex e opencode abrem num terminal deste computador, em modo de
+leitura ou de plano. **Iniciar revisão** marca o PR e já abre o agente que
+você escolher. A instrução já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](docs/demo/dashboard-agent.png)
 
@@ -148,9 +149,14 @@ pode trocar `diffround` por `node cli.mjs`.
    - **Qualquer provedor**: cole um token de leitura e clique em
      **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token
      e só salva se ele for aceito.
-3. **Sugerir pelos meus PRs** preenche os repositórios onde você tem PRs
-   abertos ou pedidos de revisão (até 5 por provedor). Confira e clique em
-   **Salvar repositórios**. A fila aparece na hora.
+3. Marque até 5 repositórios por provedor na lista, que traz os repositórios
+   da sua conta e tem busca. **Sugerir pelos meus PRs** já marca os
+   repositórios onde você tem PRs abertos ou pedidos de revisão. Um repositório
+   que não aparece na lista pode ser digitado na busca. Clique em
+   **Salvar repositórios** e a fila aparece na hora.
+4. A fila se atualiza sozinha a cada 2 minutos enquanto a aba está aberta e
+   visível, e espera mais se a origem limitar as leituras. Dá para desligar em
+   **Fonte de dados**.
 
 | Provedor | Onde criar o token | Permissão |
 | --- | --- | --- |
@@ -310,8 +316,14 @@ só neste navegador) e escolha o agente:
 | --- | --- |
 | Claude Code | Link `claude-cli://open` com a pasta e a instrução, ou o comando `claude --permission-mode plan`. |
 | Claude Desktop | Link `claude://code/new` com a pasta e a instrução. O app pede confirmação da pasta. |
-| Codex | Comando `codex -C <pasta> -s read-only -a on-request`. |
-| opencode | Comando `opencode <pasta> --prompt`. |
+| Codex | **Abrir** abre um terminal com `codex -s read-only -a on-request` na pasta. **No app** usa o link `codex://new` do app do Codex. Ou copie o comando. |
+| opencode | **Abrir** abre um terminal com `opencode --agent plan --prompt` na pasta. Ou copie o comando. |
+
+O terminal é aberto pelo `diffround start` no próprio computador (macOS e
+Linux; no Windows, use o comando). A instrução e a pasta vão por arquivos
+temporários que só você lê, apagados quando o terminal abre, e nada do PR passa
+pelo shell como comando. Em **Ao clicar em Iniciar revisão**, escolha só marcar
+o PR na fila ou marcar e abrir um dos agentes. O padrão é o Claude Code.
 
 Os links só preenchem a instrução: você confere e envia no app. O link do
 Claude Code passa a funcionar depois que você usou `claude` no terminal pelo

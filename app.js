@@ -111,7 +111,9 @@ function uiInspect(p){
     '</div><div class="inspect-actions">'+
     (p.webUrl?'<a href="'+uiEsc(p.webUrl)+'" target="_blank" rel="noopener noreferrer">Abrir na origem</a>':'')+
     (!p.hidden?uiAction('hide','Ocultar da mesa','quiet'):'')+'</div>'+
-    (p.pending||p.taken?'<p class="caption">Iniciar ou devolver muda só a sua fila local.</p>':'')+'</div></div></div>';
+    (p.pending&&!p.taken&&uiStartAgent()!=='mark'?'<p class="caption">Iniciar revisão marca o PR na sua fila local e abre o '+uiEsc(agentTargets[uiStartAgent()].name)+
+      '. Você muda isso em Contexto pro agente.</p>':
+      p.pending||p.taken?'<p class="caption">Iniciar ou devolver muda só a sua fila local.</p>':'')+'</div></div></div>';
 }
 function uiRender() {
   uiRows=workspaceRows(uiData,{repo:uiId('repo').value,origin:uiId('origin').value,
@@ -193,7 +195,7 @@ async function uiConnectionRequest(path,body){
     ...(body?{body:JSON.stringify(body)}:{})});
   const result=await res.json();
   if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui salvar a conexão.');
-  if(!Array.isArray(result.providers)&&!Array.isArray(result.suggestions)&&!result.device)throw new Error('Resposta inesperada do servidor local.');
+  if(!Array.isArray(result.providers)&&!Array.isArray(result.suggestions)&&!Array.isArray(result.repositories)&&!result.device)throw new Error('Resposta inesperada do servidor local.');
   return result;
 }
 // Where to create a read-only token for each provider, and what it needs. The token is pasted once and sent only to the local server.
@@ -207,6 +209,8 @@ const uiTokenHelp={
 };
 // The demo shows the same screen with a pretend login: nothing is sent or saved.
 const uiDemoSuggestions={github:['atlas/api','atlas/web'],gitlab:['atlas/infra'],bitbucket:['atlas/mobile']};
+const uiDemoRepos={github:['atlas/api','atlas/web','atlas/design-system','atlas/docs','atlas/billing','voce-demo/dotfiles'],
+  gitlab:['atlas/infra','atlas/data-pipeline'],bitbucket:['atlas/mobile','atlas/legacy-admin']};
 let uiDemoSetup={githubDevice:true,providers:['github','gitlab','bitbucket'].map(id=>({id,repos:[],credential:{found:false,source:null}}))};
 const uiTokenOpen=new Set();
 // "Entrar com GitHub": the local server holds GitHub's device code; the page shows the code to type and asks the server
@@ -303,35 +307,99 @@ function uiTokenForm(c){
     '<p class="caption">'+uiEsc(help.text||'')+(help.url?' <a href="'+uiEsc(help.url)+'" target="_blank" rel="noopener noreferrer">'+uiEsc(help.label)+'</a>':'')+'</p>'+
     '<div class="sheet-actions"><button type="button" class="primary" data-action="save-token" data-provider="'+id+'">Testar e entrar</button></div></div>';
 }
+// The repository picker: the repositories your account can reach, with search and up to 5 ticks per provider.
+// Its state outlives each redraw of the sheet; what is saved is only what you tick.
+const uiPickMax=5;
+let uiPick={};
+const uiSame=(a,b)=>a.toLowerCase()===b.toLowerCase();
+function uiPickFor(c){
+  const saved=Array.isArray(c.repos)?c.repos:[];
+  const key=saved.join('\n');
+  let x=uiPick[c.id];
+  if(!x||x.saved!==key){
+    x={options:x?.options??[],loaded:x?.loaded??false,loading:x?.loading??false,error:'',query:x?.query??'',suggested:x?.suggested??[],
+      saved:key,selected:[...saved]};
+    uiPick[c.id]=x;
+  }
+  return x;
+}
+const uiRefOk=v=>/^[A-Za-z0-9][\w.-]*(\/[\w.-]+){1,20}$/.test(v)&&!/\/\.{1,2}(\/|$)/.test(v);
+function uiPickListHtml(id){
+  const x=uiPick[id];if(!x)return '';
+  const q=x.query.trim().toLowerCase(),full=x.selected.length>=uiPickMax;
+  const rest=x.options.filter(r=>!x.selected.some(s=>uiSame(s,r)));
+  const ordered=[...x.suggested.filter(r=>rest.some(o=>uiSame(o,r))),...rest.filter(r=>!x.suggested.some(s=>uiSame(s,r)))];
+  const shown=ordered.filter(r=>!q||r.toLowerCase().includes(q));
+  const row=(repo,on)=>'<label class="repo-option'+(on?' on':'')+'"><input type="checkbox" data-pick="'+uiEsc(id)+'" value="'+uiEsc(repo)+'"'+
+    (on?' checked':full?' disabled':'')+'><span>'+uiEsc(repo)+'</span>'+
+    (x.suggested.some(s=>uiSame(s,repo))?'<em class="repo-tag">seus PRs</em>':'')+'</label>';
+  const typed=x.query.trim();
+  const canAdd=typed&&uiRefOk(typed)&&!x.options.some(r=>uiSame(r,typed))&&!x.selected.some(r=>uiSame(r,typed));
+  const limit=60;
+  return x.selected.map(r=>row(r,true)).join('')+shown.slice(0,limit).map(r=>row(r,false)).join('')+
+    (canAdd?'<button type="button" class="quiet repo-add" data-action="add-repo" data-provider="'+uiEsc(id)+'"'+(full?' disabled':'')+'>Adicionar '+uiEsc(typed)+'</button>':'')+
+    (shown.length>limit?'<p class="caption mini">Mais '+(shown.length-limit)+' repositórios. Busque pelo nome para achar.</p>':'')+
+    (x.loading?'<p class="caption mini">Carregando seus repositórios…</p>':
+      x.error?'<p class="caption mini">'+uiEsc(x.error)+' Você ainda pode digitar o nome na busca.</p>':
+      x.loaded&&!x.options.length?'<p class="caption mini">Não encontrei repositórios nesta conta. Digite o nome na busca.</p>':
+      q&&!shown.length&&!canAdd&&x.loaded?'<p class="caption mini">Nenhum repositório com esse nome.</p>':'');
+}
+function uiPickRedraw(id){
+  const list=uiId('repo-list-'+id),count=uiId('repo-count-'+id),x=uiPick[id];
+  if(list)list.innerHTML=uiPickListHtml(id);
+  if(count&&x)count.textContent=x.selected.length+' de '+uiPickMax;
+}
+async function uiPickLoad(id){
+  const x=uiPick[id];if(!x||x.loaded||x.loading)return;
+  x.loading=true;uiPickRedraw(id);
+  try{
+    const {repositories}=uiLive?await uiConnectionRequest('/api/connections/repos',{provider:id}):{repositories:uiDemoRepos[id]||[]};
+    x.options=repositories.filter(r=>typeof r==='string');x.loaded=true;
+  }catch(err){x.error=err.message||'Não consegui listar os repositórios.';}
+  finally{x.loading=false;uiPickRedraw(id);}
+}
 function uiConnectionsHtml(){
+  const load=[];
   const rows=(uiSetup?.providers??[]).map(c=>{
-    const id=uiEsc(c.id),repos=(Array.isArray(c.repos)?c.repos:[]).join('\n'),found=!!c.credential?.found;
-    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+uiLoginLine(c)+uiDeviceHtml(c)+uiTokenForm(c)+
-      (found||repos?'<label for="repos-'+id+'">Repositórios, um por linha (até 5)</label>'+
-      '<textarea id="repos-'+id+'" rows="3" spellcheck="false" autocomplete="off" placeholder="'+uiEsc(uiProviderHint[c.id]||'')+'">'+uiEsc(repos)+'</textarea>'+
-      '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar repositórios</button>'+
-      (found?'<button type="button" class="secondary" data-action="discover-connection" data-provider="'+id+'">Sugerir pelos meus PRs</button>':'')+
-      (repos?'<button type="button" class="quiet" data-action="remove-connection" data-provider="'+id+'">Remover</button>':'')+'</div>':'')+'</fieldset>';
+    const id=uiEsc(c.id),found=!!c.credential?.found,hasRepos=Array.isArray(c.repos)&&c.repos.length>0;
+    let picker='';
+    if(found||hasRepos){
+      const x=uiPickFor(c);
+      if(found&&!x.loaded)load.push(c.id);
+      picker='<div class="repo-pick"><div class="repo-pick-head"><label for="repo-search-'+id+'">Repositórios</label>'+
+        '<span class="caption" id="repo-count-'+id+'" aria-live="polite">'+x.selected.length+' de '+uiPickMax+'</span></div>'+
+        '<input id="repo-search-'+id+'" type="search" data-pick-search="'+id+'" spellcheck="false" autocomplete="off" placeholder="Buscar ou digitar '+uiEsc(uiProviderHint[c.id]||'')+'" value="'+uiEsc(x.query)+'">'+
+        '<div class="repo-list" id="repo-list-'+id+'" role="group" aria-label="Repositórios do '+uiEsc(uiProvider(c.id))+'">'+uiPickListHtml(c.id)+'</div>'+
+        '<div class="sheet-actions"><button type="button" class="primary" data-action="save-connection" data-provider="'+id+'">Salvar repositórios</button>'+
+        (found?'<button type="button" class="secondary" data-action="discover-connection" data-provider="'+id+'">Sugerir pelos meus PRs</button>':'')+
+        (hasRepos?'<button type="button" class="quiet" data-action="remove-connection" data-provider="'+id+'">Remover</button>':'')+'</div></div>';
+    }
+    return '<fieldset class="connection"><legend>'+uiEsc(uiProvider(c.id))+'</legend>'+uiLoginLine(c)+uiDeviceHtml(c)+uiTokenForm(c)+picker+'</fieldset>';
   }).join('');
-  return uiHeader('Conexões')+'<p>Entre no GitHub, GitLab ou Bitbucket e escolha até 5 repositórios em cada um. '+
+  if(load.length)queueMicrotask(()=>load.forEach(id=>void uiPickLoad(id)));
+  return uiHeader('Conexões')+'<p>Entre no GitHub, GitLab ou Bitbucket e marque até 5 repositórios em cada um. '+
     (uiLive?'Os tokens ficam só neste computador, num arquivo que só você lê, e o navegador nunca recebe um token de volta.':
       'Esta é a demo: o login é de mentira e nada é enviado ou salvo.')+'</p>'+
     rows+'<p class="caption" id="connection-state" role="status"></p>';
 }
 async function uiDiscover(id,button){
-  const state=uiId('connection-state');
+  const state=uiId('connection-state'),x=uiPick[id];
   if(button)button.disabled=true;
   state.textContent='Procurando repositórios com PRs seus ou pedidos de revisão…';
   try{
     const {suggestions}=uiLive?await uiConnectionRequest('/api/connections/discover',{provider:id}):
       {suggestions:(uiDemoSuggestions[id]||[]).map(repo=>({repo}))};
-    const box=uiId('repos-'+id);if(!box)return;
-    const current=box.value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
-    const added=suggestions.map(r=>r.repo).filter(r=>!current.some(c=>c.toLowerCase()===r.toLowerCase())).slice(0,Math.max(0,5-current.length));
-    box.value=[...current,...added].join('\n');
-    state.textContent=!suggestions.length?'Não encontrei PRs abertos seus nem pedidos de revisão em '+uiProvider(id)+'.':
-      added.length?'Sugeri '+added.length+(added.length===1?' repositório':' repositórios')+' pelos seus PRs e pedidos de revisão. Confira e salve.':
-      'Os repositórios sugeridos já estão na lista, ou ela já tem 5.';
+    if(!x)return;
+    const names=suggestions.map(r=>r.repo).filter(r=>typeof r==='string');
+    x.suggested=names;
+    for(const r of names)if(!x.options.some(o=>uiSame(o,r)))x.options.unshift(r);
+    const added=names.filter(r=>!x.selected.some(c=>uiSame(c,r))).slice(0,Math.max(0,uiPickMax-x.selected.length));
+    x.selected.push(...added);x.query='';
+    const search=uiId('repo-search-'+id);if(search)search.value='';
+    uiPickRedraw(id);
+    state.textContent=!names.length?'Não encontrei PRs abertos seus nem pedidos de revisão em '+uiProvider(id)+'.':
+      added.length?'Marquei '+added.length+(added.length===1?' repositório':' repositórios')+' pelos seus PRs e pedidos de revisão. Confira e salve.':
+      'Os repositórios sugeridos já estão marcados, ou você já tem 5.';
   }catch(err){state.textContent=err.message||'Não consegui buscar sugestões agora.';}
   finally{if(button)button.disabled=false;}
 }
@@ -357,6 +425,8 @@ function uiDialog(kind,p=null,trigger=document.activeElement,intent='review'){
     s.innerHTML=uiHeader('Fonte de dados')+'<p>'+ (uiConnected?'Conectores somente leitura. O processo local busca os PRs ou MRs; a aba não recebe credenciais.':
       uiDemo&&!uiLive?'Você está vendo a demo. Para ler PRs reais, abra o dashboard local com a CLI.':'Arquivo opcional. Você pode voltar a consultar os conectores a qualquer momento.')+'</p>'+
       (!uiLive?'<pre>diffround connect github dono/repo\ndiffround serve</pre>':'')+
+      (uiLive?'<label class="auto-refresh"><input type="checkbox" id="auto-refresh"'+(uiAutoOn()?' checked':'')+'> Atualizar sozinho a cada 2 minutos enquanto esta aba estiver aberta</label>'+
+        '<p class="caption mini">Pausa com a aba escondida e espera mais se a origem limitar as leituras.</p>':'')+
       '<p class="caption">O snapshot exportado pode ser usado offline; ele não inclui seu progresso local.</p>'+
       '<div class="sheet-actions">'+githubActions+uiAction('import','Abrir snapshot JSON')+uiAction('download','Baixar snapshot para a CLI')+
       (uiLive?'':uiAction('reset','Restaurar demo'))+'</div>';
@@ -390,14 +460,52 @@ function uiLaunch(p,intent,id){
   return agentLaunch(id,{prompt:uiBrief(p,intent),dir:agentFolder(uiFolders()[uiRepoKey(p)]),repo:project,
     provider:provider==='github'&&host==='github.com'?'github':provider});
 }
+// Codex and opencode have no link that opens their terminal app, so on the local dashboard "Abrir" asks this computer's
+// server to open a terminal with the same read-only command. The Codex app has its own link.
+const uiTerminalAgents=new Set(['codex','opencode']);
+const uiStartStore='diffround-start-v1';
+function uiStartAgent(){
+  try{const v=localStorage.getItem(uiStartStore);return v==='mark'||v&&Object.hasOwn(agentTargets,v)?v:'claude-code';}catch{return 'claude-code';}
+}
+function uiSetStartAgent(v){try{localStorage.setItem(uiStartStore,v);}catch{}}
+function uiFollow(link){const a=document.createElement('a');a.href=link;a.rel='noopener noreferrer';a.click();}
+// Opens one agent with this PR's instruction. Links are followed at once, inside the click, so the browser lets them through.
+async function uiOpenAgent(p,intent,id){
+  const l=uiLaunch(p,intent,id);
+  if(uiTerminalAgents.has(id)&&uiLive){
+    const dir=agentFolder(uiFolders()[uiRepoKey(p)]);
+    const res=await fetch('/api/agents/open',{method:'POST',cache:'no-store',headers:{'X-DiffRound-Request':'1','Content-Type':'application/json'},
+      body:JSON.stringify({target:id,prompt:uiBrief(p,intent),...(dir?{dir}:{})})});
+    const result=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui abrir o terminal.');
+    return 'Abri o '+l.name+' num terminal deste computador, em modo '+(id==='codex'?'só leitura':'de plano')+'.';
+  }
+  const link=l.link||l.app;
+  if(!link)throw new Error(uiTerminalAgents.has(id)&&!uiLive?'Na demo nada abre. No dashboard local, o Abrir abre o '+l.name+' num terminal.':
+    'A instrução não cabe no link. Use Copiar comando.');
+  uiFollow(link);
+  return 'Abrindo o '+l.name+'. Se nada acontecer, o app não está instalado ou ainda não registrou o link: use o comando.';
+}
 function uiAgentRows(p,intent){
+  const start=uiStartAgent();
   return Object.keys(agentTargets).map(id=>{
-    const l=uiLaunch(p,intent,id);
-    return '<div class="agent-row"><b>'+uiEsc(l.name)+'</b><span class="agent-actions">'+
-      (l.link?'<a class="'+(id==='claude-code'?'primary':'quiet')+'" href="'+uiEsc(l.link)+'" data-action="open-agent" data-agent="'+id+'">Abrir</a>':'')+
+    const l=uiLaunch(p,intent,id),style=id===start||start==='mark'&&id==='claude-code'?'primary':'quiet';
+    const terminal=uiTerminalAgents.has(id)&&(uiLive||!l.app);
+    const open=terminal?'<button type="button" class="'+style+'" data-action="terminal-agent" data-agent="'+id+'">Abrir</button>':
+      l.link||l.app?'<a class="'+style+'" href="'+uiEsc(l.link||l.app)+'" data-action="open-agent" data-agent="'+id+'">Abrir</a>':'';
+    const app=terminal&&l.app?'<a class="quiet" href="'+uiEsc(l.app)+'" data-action="open-agent" data-agent="'+id+'">No app</a>':'';
+    const note=l.note||(id==='codex'&&terminal?'Abre num terminal deste computador, em modo só leitura. No app abre o app do Codex.':
+      id==='opencode'?'Abre num terminal deste computador, no agente plan, que não edita arquivos.':'');
+    return '<div class="agent-row"><b>'+uiEsc(l.name)+'</b><span class="agent-actions">'+open+app+
       (l.command?'<button type="button" class="quiet" data-action="copy-agent" data-agent="'+id+'">Copiar comando</button>':'')+
-      '</span>'+(l.note?'<span class="caption mini">'+uiEsc(l.note)+'</span>':'')+'</div>';
+      '</span>'+(note?'<span class="caption mini">'+uiEsc(note)+'</span>':'')+'</div>';
   }).join('');
+}
+function uiStartHtml(){
+  const start=uiStartAgent();
+  const option=(v,label)=>'<option value="'+v+'"'+(v===start?' selected':'')+'>'+uiEsc(label)+'</option>';
+  return '<label for="start-agent">Ao clicar em Iniciar revisão</label><select id="start-agent">'+option('mark','Só marcar na fila')+
+    Object.keys(agentTargets).map(id=>option(id,'Marcar e abrir o '+agentTargets[id].name)).join('')+'</select>';
 }
 function uiAgentSection(p,intent){
   const saved=String(uiFolders()[uiRepoKey(p)]??'');
@@ -406,7 +514,8 @@ function uiAgentSection(p,intent){
     '<input id="agent-folder" type="text" spellcheck="false" autocomplete="off" placeholder="/Users/voce/code/'+uiEsc(String(p.repo).split('/').pop())+'" value="'+uiEsc(saved)+'">'+
     '<p class="caption mini" id="agent-folder-state" role="status"></p>'+
     '<div id="agent-rows">'+uiAgentRows(p,intent)+'</div>'+
-    '<p class="caption mini">Os links só preenchem a instrução no app, e você confere antes de enviar. Os comandos abrem o agente em modo de leitura ou de plano. Nada roda sozinho.</p></section>';
+    '<p class="caption mini">Os links só preenchem a instrução no app, e você confere antes de enviar. Os comandos e o terminal abrem o agente em modo de leitura ou de plano.</p>'+
+    '<div class="start-agent">'+uiStartHtml()+'</div></section>';
 }
 function uiSelect(p,trigger){
   uiFocus=p.key;uiRender();
@@ -474,6 +583,11 @@ async function uiApply(action,p){
   if(action!=='take'&&action!=='hide')return;
   const prop=action==='take'?'taken':'hidden',next=!p[prop];
   if(action==='take'&&!p.taken&&!p.pending||uiMarkBusy)return;
+  // Opening first keeps the click's permission to follow an app link.
+  const startWith=action==='take'&&next?uiStartAgent():'mark';
+  // The demo and a snapshot only say what would open; the local dashboard opens it.
+  const opening=startWith==='mark'?null:!uiLive?Promise.resolve('No dashboard local, isso também abre o '+agentTargets[startWith].name+'.'):
+    uiOpenAgent(p,'review',startWith).catch(error=>error.message||'Não consegui abrir o agente.');
   if(uiConnected){
     const version=uiSyncVersion;
     uiMarkBusy=true;
@@ -497,7 +611,8 @@ async function uiApply(action,p){
   if(uiId('dialog').open)uiId('dialog').close();
   uiRender();
   uiId('queue-heading').focus();
-  uiToast(action==='take'?(next?'Revisão iniciada. Está em Acompanhando.':'PR devolvido à fila correspondente.'):(next?'PR guardado em Fora da fila.':'PR restaurado na mesa.'));
+  const done=action==='take'?(next?'Revisão iniciada. Está em Acompanhando.':'PR devolvido à fila correspondente.'):(next?'PR guardado em Fora da fila.':'PR restaurado na mesa.');
+  uiToast(opening?done+' '+await opening:done);
 }
 uiId('next').addEventListener('click',async()=>{
   const p=nextInboxChange(uiRows);if(!p||uiView!=='now')return;
@@ -536,11 +651,41 @@ uiId('dialog').addEventListener('close',()=>{
   if(uiTrigger?.isConnected)uiTrigger.focus();else uiId('queue-heading').focus();
 });
 uiId('sheet').addEventListener('input',e=>{
+  const pickSearch=e.target.dataset?.pickSearch;
+  if(pickSearch&&uiPick[pickSearch]){uiPick[pickSearch].query=e.target.value;uiPickRedraw(pickSearch);return;}
   if(e.target.id!=='agent-folder'||!uiPopup?.p)return;
   const {p,intent}=uiPopup,value=e.target.value.trim(),dir=agentFolder(value);
   uiSaveFolder(p,dir);
   uiId('agent-folder-state').textContent=value&&!dir?'Use o caminho completo da pasta, como /Users/voce/code/api.':'';
   uiId('agent-rows').innerHTML=uiAgentRows(p,intent);
+});
+uiId('sheet').addEventListener('change',e=>{
+  if(e.target.id==='auto-refresh'){
+    try{localStorage.setItem(uiAutoStore,e.target.checked?'on':'off');}catch{}
+    uiAutoSchedule();
+    uiToast(e.target.checked?'A fila vai se atualizar sozinha a cada 2 minutos.':'Atualização automática desligada.');
+    return;
+  }
+  if(e.target.id==='start-agent'&&uiPopup?.p){
+    uiSetStartAgent(e.target.value);
+    uiId('agent-rows').innerHTML=uiAgentRows(uiPopup.p,uiPopup.intent);
+    uiRender();
+    const status=uiId('clipboard-state');
+    if(status)status.textContent=e.target.value==='mark'?'Iniciar revisão agora só marca o PR na fila.':
+      'Iniciar revisão agora também abre o '+agentTargets[e.target.value].name+'.';
+    return;
+  }
+  const id=e.target.dataset?.pick,x=id&&uiPick[id];
+  if(!x||e.target.type!=='checkbox')return;
+  const repo=e.target.value;
+  if(e.target.checked){if(x.selected.length<uiPickMax&&!x.selected.some(r=>uiSame(r,repo)))x.selected.push(repo);}
+  else x.selected=x.selected.filter(r=>!uiSame(r,repo));
+  uiPickRedraw(id);
+  uiId('repo-list-'+id)?.querySelector('input[value="'+CSS.escape(repo)+'"]')?.focus();
+});
+uiId('sheet').addEventListener('keydown',e=>{
+  const id=e.target.dataset?.pickSearch;
+  if(id&&e.key==='Enter'){e.preventDefault();uiId('repo-list-'+id)?.querySelector('.repo-add:not([disabled])')?.click();}
 });
 uiId('sheet').addEventListener('click',async e=>{
   const a=e.target.closest('[data-action]')?.dataset.action;
@@ -594,7 +739,7 @@ uiId('sheet').addEventListener('click',async e=>{
   }
   if((a==='save-connection'||a==='remove-connection')&&uiPopup.kind==='connections'){
     const button=e.target.closest('[data-action]'),id=button.dataset.provider;
-    const repos=a==='remove-connection'?null:uiId('repos-'+id).value.split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
+    const repos=a==='remove-connection'?null:[...(uiPick[id]?.selected??[])];
     button.disabled=true;
     try{
       let result;
@@ -611,6 +756,16 @@ uiId('sheet').addEventListener('click',async e=>{
     }catch(err){
       button.disabled=false;
       const state=uiId('connection-state');if(state)state.textContent=err.message||'Não consegui salvar a conexão.';
+    }
+    return;
+  }
+  if(a==='add-repo'&&uiPopup.kind==='connections'){
+    const id=e.target.closest('[data-action]').dataset.provider,x=uiPick[id];
+    const typed=(x?.query||'').trim();
+    if(x&&uiRefOk(typed)&&x.selected.length<uiPickMax&&!x.selected.some(r=>uiSame(r,typed))){
+      x.selected.push(typed);x.query='';
+      const search=uiId('repo-search-'+id);if(search){search.value='';search.focus();}
+      uiPickRedraw(id);
     }
     return;
   }
@@ -659,6 +814,14 @@ uiId('sheet').addEventListener('click',async e=>{
     if(status)status.textContent='Abrindo o '+l.name+'. Se nada acontecer, o app não está instalado ou ainda não registrou o link: use o comando.';
     return;
   }
+  if(a==='terminal-agent'){
+    const button=e.target.closest('[data-agent]'),status=uiId('clipboard-state');
+    button.disabled=true;
+    try{const message=await uiOpenAgent(p,intent,button.dataset.agent);if(status)status.textContent=message;}
+    catch(error){if(status)status.textContent=error.message||'Não consegui abrir o agente.';}
+    finally{button.disabled=false;}
+    return;
+  }
   uiApply(a,p);
 });
 uiId('snapshot').addEventListener('change',async e=>{
@@ -676,18 +839,41 @@ uiId('snapshot').addEventListener('change',async e=>{
     uiClear();uiControls();uiRender();uiTrophyLocal();uiToast('Snapshot aberto localmente.');
   }catch{uiToast('Não foi possível abrir. Use um snapshot v1 de até 5 MiB.');}
 });
-async function uiLoadRemote(){
-  if(!uiLive||uiLoading||uiMarkBusy)return;
+// Automatic refresh on the local dashboard: every 2 minutes while the tab is visible, paused while it is hidden,
+// and slower after a failed read (up to 15 minutes), like `diffround watch`. It can be turned off in Fonte de dados.
+const uiAutoStore='diffround-auto-v1',uiAutoEvery=120_000;
+let uiLastLoad=0,uiAutoTimer=0,uiAutoFailures=0;
+function uiAutoOn(){try{return localStorage.getItem(uiAutoStore)!=='off';}catch{return true;}}
+function uiNowCount(){return workspaceRows(uiData,{local:uiLocal}).filter(r=>inboxSection(r)==='now').length;}
+function uiAutoSchedule(){
+  clearTimeout(uiAutoTimer);uiAutoTimer=0;
+  if(!uiLive||!uiAutoOn()||document.visibilityState!=='visible')return;
+  const every=Math.min(uiAutoEvery*2**Math.min(uiAutoFailures,3),15*60_000);
+  uiAutoTimer=setTimeout(()=>void uiAutoRun(),Math.max(1000,uiLastLoad+every-Date.now()));
+}
+async function uiAutoRun(){
+  uiAutoTimer=0;
+  if(!uiLive||!uiAutoOn()||document.visibilityState!=='visible')return;
+  if(uiLoading||uiMarkBusy||!uiConnected){uiLastLoad=Date.now();uiAutoSchedule();return;}
+  const ok=await uiLoadRemote({quiet:true});
+  uiAutoFailures=ok?0:uiAutoFailures+1;
+  if(!ok)uiLastLoad=Date.now();
+  uiAutoSchedule();
+}
+document.addEventListener('visibilitychange',uiAutoSchedule);
+async function uiLoadRemote({quiet=false}={}){
+  if(!uiLive||uiLoading||uiMarkBusy)return false;
   const id=++uiSyncVersion;
-  uiLoading=true;uiStatus='Buscando nas origens configuradas…';uiRender();
+  const before=uiConnected?uiNowCount():0;
+  uiLoading=true;if(!quiet)uiStatus='Buscando nas origens configuradas…';uiRender();
   try{
     const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
     const result=await res.json();
-    if(id!==uiSyncVersion)return;
+    if(id!==uiSyncVersion)return false;
     if(!res.ok&&result.setup===true){
       uiStatus='Conecte um repositório para ver sua fila.';
-      if(!uiId('dialog').open)void uiConnections(uiId('connections'));
-      return;
+      if(!uiId('dialog').open&&!quiet)void uiConnections(uiId('connections'));
+      return false;
     }
     if(!res.ok)throw new Error(typeof result.error==='string'?result.error:'Não consegui atualizar a fila.');
     if(!['github','gitlab','bitbucket','connected'].includes(result.connector))throw new Error('Fonte inesperada no servidor local.');
@@ -701,10 +887,17 @@ async function uiLoadRemote(){
     uiControls();
     const warnings=Array.isArray(uiRaw.sync?.warnings)?uiRaw.sync.warnings.filter(x=>typeof x==='string').join(' '):'';
     uiStatus=[result.cached?'Usando a leitura dos últimos 30 segundos.':'',warnings].filter(Boolean).join(' ');
-    if(!warnings)uiToast(result.cached?'Fila já está atualizada.':'Fila atualizada direto das origens.');
+    uiLastLoad=Date.now();uiAutoSchedule();
+    if(quiet){
+      const added=uiNowCount()-before;
+      if(!warnings&&added>0)uiToast(added===1?'Um PR novo em Agora.':added+' PRs novos em Agora.');
+      if(!warnings)uiStatus='';
+    }else if(!warnings)uiToast(result.cached?'Fila já está atualizada.':'Fila atualizada direto das origens.');
+    return true;
   }catch(e){
-    if(id!==uiSyncVersion)return;
+    if(id!==uiSyncVersion)return false;
     uiStatus=(uiConnected?'Última leitura mantida. ':'')+(e.message||'Falha ao consultar os conectores.');
+    return false;
   }finally{
     if(id===uiSyncVersion){uiLoading=false;uiRender();}
   }
@@ -727,7 +920,7 @@ if(uiLive){
   uiDemo=false;uiLocal=uiEmptyMarks();
   uiRaw={schemaVersion:1,viewer:'local',asOf:new Date().toISOString(),prs:[]};
   uiData=normalizeSnapshot(uiRaw,'connecting');
-  uiControls();uiRender();void uiLoadRemote();
+  uiControls();uiRender();void uiLoadRemote().then(()=>{uiLastLoad=Date.now();uiAutoSchedule();});
 }else{
   uiSeed();uiControls();uiRender();uiTrophyLocal();
 }

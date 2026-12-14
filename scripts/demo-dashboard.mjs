@@ -66,7 +66,7 @@ try {
     await page.locator('#connections').click();
     await page.locator('#token-github').fill('token-ficticio-da-demo');
     await page.locator('[data-action="save-token"][data-provider="github"]').click();
-    await page.waitForFunction(() => document.querySelector('#repos-github')?.value.includes('atlas/api'));
+    await page.waitForFunction(() => document.querySelector('#repo-list-github input[value="atlas/api"]')?.checked);
     await settle(page);
     await page.screenshot({ path: join(out, 'dashboard-connect.png') });
     await context.close();

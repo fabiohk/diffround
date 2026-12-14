@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverRepositories } from './connectors/discover.mjs';
+import { discoverRepositories, listRepositories } from './connectors/discover.mjs';
 
 const reply=data=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
 const watch=routes=>{
@@ -66,4 +66,27 @@ test('a pasted token is tested by asking the provider whose it is',async()=>{
   assert.equal(seen[0][1],'Bearer ghp_fictional_token');
   assert.match(seen[1][1],/^Basic /);
   await assert.rejects(whoAmI('svn',{token:'x',fetchImpl}),/Escolha/);
+});
+
+test('GitHub pick list pages through your repositories and drops archived or odd names',async()=>{
+  const page=n=>Array.from({length:100},(_,i)=>({full_name:'octo/r'+n+'-'+i}));
+  const {fetchImpl,calls}=watch([
+    [u=>u.pathname==='/user/repos'&&u.searchParams.get('page')==='1',page(1)],
+    [u=>u.pathname==='/user/repos'&&u.searchParams.get('page')==='2',[{full_name:'Octo/API'},{full_name:'octo/old',archived:true},{full_name:'evil/..'},{full_name:'octo/r1-0'}]]
+  ]);
+  const found=await listRepositories('github',{fetchImpl,credential:async()=>({token:'t'})});
+  assert.equal(found.length,101);
+  assert.equal(found.at(-1),'octo/api');
+  assert.ok(!found.includes('octo/old'));
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].url.searchParams.get('affiliation'),'owner,collaborator,organization_member');
+});
+
+test('GitLab and Bitbucket pick lists use the projects you are a member of',async()=>{
+  const gl=watch([[u=>u.pathname==='/api/v4/projects',[{path_with_namespace:'Grupo/Sub/App'},{path_with_namespace:'x'}]]]);
+  assert.deepEqual(await listRepositories('gitlab',{fetchImpl:gl.fetchImpl,credential:async()=>({token:'t'})}),['grupo/sub/app']);
+  assert.equal(gl.calls[0].url.searchParams.get('membership'),'true');
+  const bb=watch([[u=>u.pathname==='/2.0/repositories',{values:[{full_name:'ws/mobile'},{full_name:'bad name/x'}]}]]);
+  assert.deepEqual(await listRepositories('bitbucket',{fetchImpl:bb.fetchImpl,credential:async()=>({token:'t'})}),['ws/mobile']);
+  await assert.rejects(listRepositories('svn',{}),TypeError);
 });
