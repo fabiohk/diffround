@@ -159,7 +159,16 @@ button:disabled{cursor:wait;opacity:.7}
 .connection{display:grid;gap:6px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
 .connection legend{font-weight:700;padding:0 4px}
 .connection label{font-weight:680;font-size:.85rem}
-.connection textarea{min-height:64px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.repo-pick{display:grid;gap:6px}
+.repo-pick-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.repo-list{display:grid;gap:2px;max-height:240px;overflow:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.connection .repo-option{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:6px;font-weight:500;font-size:.86rem;cursor:pointer;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.repo-option:hover{background:var(--panel)}.repo-option.on{background:var(--active)}
+.connection .repo-option input{width:auto;min-height:0;flex:none;margin:0}
+.repo-option:has(input:disabled){opacity:.5;cursor:default}
+.repo-tag{margin-left:auto;font:600 .7rem/1 system-ui,sans-serif;font-style:normal;color:var(--chip-fg);white-space:nowrap}
+.repo-list .caption{margin:4px 6px}.repo-add{justify-self:start}
 .connection input{width:100%;min-height:36px;border:1px solid var(--line);border-radius:7px;padding:6px 9px;background:var(--surface)}
 .token-form{display:grid;gap:6px;padding:10px;border-radius:8px;background:var(--panel)}
 .token-form a{color:var(--chip-fg);font-weight:650}
@@ -176,3 +185,6 @@ button:disabled{cursor:wait;opacity:.7}
 .agent-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;align-items:center;padding:7px 0 1px;border-top:1px solid var(--line)}
 .agent-row .caption{grid-column:1/-1}.agent-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 a.quiet,a.primary{text-decoration:none}
+.start-agent{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--line)}
+.start-agent select{min-height:34px;background:var(--surface)}
+.auto-refresh{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;font-weight:600}.auto-refresh input{margin-top:3px}

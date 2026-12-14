@@ -85,3 +85,54 @@ export async function discoverRepositories(provider,{fetchImpl=globalThis.fetch,
   const counts=await discoverers[provider]({fetchImpl,signal,env,...(credential?{credential}:{})});
   return rank(counts,limit);
 }
+
+// Lists the repositories your account can reach, most recently active first, so the dashboard can offer a pick list.
+// Only names leave here; archived repositories are left out. At most `pages` pages of 100 are read.
+const listers={
+  async github({fetchImpl,signal,env,credential=githubCredential,pages}){
+    const {token}=await credential({env});
+    const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2026-03-10',Authorization:'Bearer '+token};
+    const out=[];
+    for(let page=1;page<=pages;page++){
+      const data=await getJson(fetchImpl,'https://api.github.com/user/repos?'+new URLSearchParams({per_page:'100',page:String(page),
+        sort:'pushed',affiliation:'owner,collaborator,organization_member'}),headers,'github',signal);
+      const rows=Array.isArray(data)?data:[];
+      for(const row of rows)if(!row?.archived)out.push(valid(githubRepositoryList,row?.full_name??''));
+      if(rows.length<100)break;
+    }
+    return out;
+  },
+  async gitlab({fetchImpl,signal,env,credential=gitlabCredential,pages}){
+    const {token}=await credential({env});
+    const headers={Accept:'application/json','PRIVATE-TOKEN':token};
+    const out=[];
+    for(let page=1;page<=pages;page++){
+      const data=await getJson(fetchImpl,'https://gitlab.com/api/v4/projects?'+new URLSearchParams({membership:'true',archived:'false',
+        order_by:'last_activity_at',simple:'true',per_page:'100',page:String(page)}),headers,'gitlab',signal);
+      const rows=Array.isArray(data)?data:[];
+      for(const row of rows)out.push(valid(gitlabRepositoryList,row?.path_with_namespace??''));
+      if(rows.length<100)break;
+    }
+    return out;
+  },
+  async bitbucket({fetchImpl,signal,env,credential=bitbucketCredential,pages}){
+    const {token,email}=await credential({env});
+    const headers={Accept:'application/json',Authorization:email?'Basic '+Buffer.from(email+':'+token).toString('base64'):'Bearer '+token};
+    const out=[];
+    for(let page=1;page<=pages;page++){
+      const data=await getJson(fetchImpl,'https://api.bitbucket.org/2.0/repositories?'+new URLSearchParams({role:'member',sort:'-updated_on',
+        pagelen:'100',page:String(page),fields:'values.full_name,next'}),headers,'bitbucket',signal);
+      const rows=Array.isArray(data?.values)?data.values:[];
+      for(const row of rows)out.push(valid(bitbucketRepositoryList,row?.full_name??''));
+      if(!data?.next)break;
+    }
+    return out;
+  }
+};
+
+export async function listRepositories(provider,{fetchImpl=globalThis.fetch,env=process.env,pages=3,credential}={}){
+  if(!Object.hasOwn(listers,provider))throw new TypeError('Escolha github, gitlab ou bitbucket.');
+  const signal=AbortSignal.timeout(30000);
+  const names=await listers[provider]({fetchImpl,signal,env,pages,...(credential?{credential}:{})});
+  return [...new Set(names.filter(Boolean))];
+}

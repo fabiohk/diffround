@@ -9,6 +9,7 @@ import { MAX_PROMPTS_BYTES, readPrompts, validatePrompts, writePrompts } from '.
 
 import { workspaceRows } from './workspace.mjs';
 import { readQueueMarks, setQueueMark } from './queue-marks.mjs';
+import { MAX_TERMINAL_PROMPT, openInTerminal } from './terminal.mjs';
 
 async function requestJson(req,limit){
   const ct=req.headers['content-type']||'',length=req.headers['content-length'];
@@ -24,7 +25,7 @@ async function requestJson(req,limit){
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,size)));
 }
 
-export function createDashboardServer({connector,offlineDemo=false,setup=null,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions,trophyOptions}) {
+export function createDashboardServer({connector,offlineDemo=false,setup=null,html,allowedHost='',cacheMs=30000,now=Date.now,promptOptions,queueOptions,trophyOptions,launchAgent=openInTerminal}) {
   // Trophies live beside the queue marks: the config directory, or the folder a test gives.
   const trophyDir=trophyOptions?.dir??(queueOptions?.dir?dirname(queueOptions.dir):undefined);
   const trophiesFor=async(snapshot,local,took=null)=>{
@@ -69,7 +70,7 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     if(req.method==='GET'&&req.url==='/'){
       reply(res,200,page,'text/html; charset=utf-8');return;
     }
-    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover','/api/credentials/write','/api/github/device/start','/api/github/device/poll','/api/github/device/cancel']:[])];
+    const routes=['/api/snapshot','/api/prompts/read','/api/prompts/write','/api/queue/read','/api/queue/write','/api/trophies/read','/api/agents/open',...(setup?['/api/connections/read','/api/connections/write','/api/connections/discover','/api/connections/repos','/api/credentials/write','/api/github/device/start','/api/github/device/poll','/api/github/device/cancel']:[])];
     if(offlineDemo||req.method!=='POST'||!routes.includes(req.url)){
       reply(res,404,{error:'Página não encontrada.'});return;
     }
@@ -159,6 +160,23 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       }
       return;
     }
+    // Opens Codex or opencode in a terminal on this computer, in its read-only mode, with the instruction the page shows.
+    if(req.url==='/api/agents/open'){
+      let value;
+      try{value=await requestJson(req,MAX_TERMINAL_PROMPT*4+2048);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Pedido inválido.'});return;}
+      const keys=value&&typeof value==='object'&&!Array.isArray(value)?Object.keys(value):[];
+      if(!keys.every(k=>['target','prompt','dir'].includes(k))||typeof value.target!=='string'||typeof value.prompt!=='string'||
+         (value.dir!==undefined&&typeof value.dir!=='string')){
+        reply(res,400,{error:'Pedido inválido.'});return;
+      }
+      try{reply(res,200,await launchAgent(value.target,{prompt:value.prompt,dir:value.dir??''}));}
+      catch(error){
+        const known=error?.name==='TerminalError';
+        reply(res,known?400:500,{error:known&&error.message.length<300?error.message:'Não consegui abrir o terminal.'});
+      }
+      return;
+    }
     if(req.url==='/api/connections/discover'){
       let value;
       try{value=await requestJson(req,512);}
@@ -170,6 +188,20 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
       catch(error){
         const known=error instanceof TypeError||isConnectorError(error)||error?.name==='DiscoverError';
         reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui buscar sugestões agora.'});
+      }
+      return;
+    }
+    if(req.url==='/api/connections/repos'){
+      let value;
+      try{value=await requestJson(req,512);}
+      catch(error){req.resume();reply(res,error.status||400,{error:error.status?error.message:'Pedido inválido.'});return;}
+      if(!value||typeof value!=='object'||Object.keys(value).length!==1||typeof value.provider!=='string'){
+        reply(res,400,{error:'Pedido inválido.'});return;
+      }
+      try{reply(res,200,await setup.repositories(value.provider));}
+      catch(error){
+        const known=error instanceof TypeError||isConnectorError(error)||error?.name==='DiscoverError';
+        reply(res,known?400:502,{error:known&&error.message.length<300?error.message:'Não consegui listar os repositórios agora.'});
       }
       return;
     }

@@ -59,7 +59,8 @@ test('dashboard without a connection asks for setup, then reads the queue once a
   const setup=createSetup({read,save,readSaved,store,base:{},
     credentials:async()=>({github:{found:true},gitlab:{found:false,help:'x'},bitbucket:{found:false,help:'y'}}),
     select:async()=>({id:'github',read:async()=>demoRaw(demo)}),
-    discover:async id=>id==='github'?[{repo:'octo/repo',authored:2,review:0}]:[]});
+    discover:async id=>id==='github'?[{repo:'octo/repo',authored:2,review:0}]:[],
+    list:async id=>id==='github'?['octo/repo','octo/web']:[]});
   const html=await readFile(join(root,'demo.html'),'utf8');
   const server=createDashboardServer({connector:null,setup,html,queueOptions:{dir:join(tmpdir(),'unused-queue')}});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -89,6 +90,12 @@ test('dashboard without a connection asks for setup, then reads the queue once a
   assert.equal((await call('/api/connections/discover',{provider:'svn'})).status,400);
   assert.equal((await call('/api/connections/discover',{provider:'github',extra:1})).status,400);
   assert.equal((await call('/api/connections/discover',{provider:'github'},'https://example.org')).status,403);
+  const listed=await call('/api/connections/repos',{provider:'github'});
+  assert.equal(listed.status,200);
+  assert.deepEqual((await listed.json()).repositories,['octo/repo','octo/web']);
+  assert.deepEqual(await read(),{},'listing saves nothing');
+  assert.equal((await call('/api/connections/repos',{provider:'svn'})).status,400);
+  assert.equal((await call('/api/connections/repos',{provider:'github'},'https://example.org')).status,403);
 
   const saved=await call('/api/connections/write',{provider:'github',repos:['octo/repo']});
   assert.equal(saved.status,200);
