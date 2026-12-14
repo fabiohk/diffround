@@ -51,11 +51,13 @@ export function authorStep(p,f=reviewFacts(p,'')) {
   const need=p.approvalsRequired??1, have=f.approvals?.length??0;
   const approved=p.merge!=='approvals'&&!!f.approvals&&have>=need;
   if(approved)return step('ready',p.ci==='passed'?'Aprovado e com CI verde: pronto pra merge.':'Aprovado. Confira o CI antes do merge.');
-  if(p.merge==='ready')return step('ready','A origem diz que o PR já pode entrar.');
+  // A provider's "can merge" only means the repo asks for no approval, and Bitbucket never says it,
+  // so ready always rests on the approvals we read; that keeps the same PR in the same place everywhere.
   if(f.approvals&&have)return step('waiting','Esperando aprovação: '+have+' de '+need+'.');
   const earlier=[...latest.values()].filter(r=>r.state==='APPROVED');
   if(earlier.length)return step('waiting','A aprovação de '+joinNames(earlier.map(r=>r.by))+' foi num commit anterior.');
-  const reviewed=p.reviewsComplete&&p.reviews.some(r=>r.actorType==='human'&&!samePerson(r.by,p.author));
+  if(!p.reviewsComplete)return step('waiting','Esperando revisão. Não consegui ler o histórico de revisões.');
+  const reviewed=p.reviews.some(r=>r.actorType==='human'&&!samePerson(r.by,p.author));
   return step('waiting',p.merge==='approvals'||reviewed?'Esperando aprovação.':'Esperando a primeira revisão.');
 }
 

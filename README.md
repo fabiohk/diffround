@@ -100,7 +100,9 @@ código, use `npm run build`.
 
 - **Agora** mostra o que precisa de você, com retornos primeiro. Seus próprios
   PRs entram aqui quando o próximo passo é seu: conflito com a base, CI falhando,
-  pedido de mudanças no commit atual ou pronto pra merge. Os que esperam
+  pedido de mudanças no commit atual ou pronto pra merge. Pronto pra merge
+  pede as aprovações lidas no commit atual, em qualquer provedor: um repo sem
+  regra de aprovação não põe um PR sem revisão no Agora. Os que esperam
   revisão ficam em **Acompanhando**, com o motivo. **Pegar
   próximo** assume a próxima mudança da fila visível; a mudança vai para
   **Acompanhando**. **Devolver à fila** só desfaz essa marca local.
@@ -254,7 +256,7 @@ ou passe `--input arquivo.json` a um comando de fila da CLI.
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
 | GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Pedido de revisão, reviews (comentário, aprovação, pedido de mudanças) com o commit revisado, e commits novos desde a sua revisão quando a cadeia de commits prova. Nos seus PRs, também CI e conflito com a base. |
-| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge. |
+| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge, que só acrescenta bloqueios (conflito, pedido de mudanças). |
 | Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | O mesmo que no GitHub, pela atividade do PR: comentários, aprovações e pedidos de mudanças, ligados ao push daquele momento. Nos seus PRs, os builds do commit atual. O Bitbucket não tem como pedir revisão de novo, então só commits novos trazem o PR de volta. |
 
 Para um teste público de GitLab, use seu login em `--viewer`; para

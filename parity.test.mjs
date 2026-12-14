@@ -21,7 +21,10 @@ const scenarios={
     expect:{lane:'again',pending:true},skip:['bitbucket']},
   'your own change with failing CI is your move':{model:story({author:'me',ci:'failed'}),expect:{step:'ci'}},
   'your own change approved on the head with green CI is ready':{model:story({author:'me',ci:'passed',
-    reviews:[{by:'other',state:'APPROVED',at:at(4)}]}),expect:{step:'ready'}}
+    reviews:[{by:'other',state:'APPROVED',at:at(4)}]}),expect:{step:'ready'}},
+  // GitHub and GitLab say a repo with no approval rule can merge; Bitbucket says nothing. The turn must not change.
+  'your own change with no review waits even when the provider says it can merge':{model:story({author:'me',ci:'passed',
+    mergeable:true}),expect:{step:'waiting',yours:false,reason:'Esperando a primeira revisão.'}}
 };
 const json=(data,headers={})=>new Response(JSON.stringify(data),{status:200,headers});
 const commitOf=(m,r)=>headAt(m.pushes,r.at);
@@ -33,7 +36,7 @@ function github(m){
     if(path==='/repos/o/r/pulls')return json([{number:1,title:'Change',state:'open',draft:false,created_at:at(0),
       base:{ref:'main',repo:{full_name:'o/r'}},head:{sha:m.head},user:{login:m.author},
       requested_reviewers:m.requested?[{login:'me'}]:[]}]);
-    if(path==='/repos/o/r/pulls/1')return json({head:{sha:m.head},mergeable:null});
+    if(path==='/repos/o/r/pulls/1')return json({head:{sha:m.head},mergeable:m.mergeable?true:null,mergeable_state:m.mergeable?'clean':'unknown'});
     if(path==='/repos/o/r/pulls/1/reviews')return json(m.reviews.map(r=>({state:r.state,submitted_at:r.at,
       user:{login:r.by,type:'User'},commit_id:commitOf(m,r)})));
     if(path.startsWith('/repos/o/r/compare/')){
@@ -56,7 +59,7 @@ function gitlab(m){
     if(path==='/user')return json({username:'me'});
     const mr={iid:1,title:'Change',state:'opened',draft:false,sha:m.head,target_branch:'main',author:{username:m.author},
       reviewers:m.requested||m.reviews.some(r=>r.by==='me')?[{username:'me'}]:[],created_at:at(0),
-      detailed_merge_status:m.reviews.some(r=>r.state==='APPROVED')?'mergeable':'not_approved'};
+      detailed_merge_status:m.mergeable||m.reviews.some(r=>r.state==='APPROVED')?'mergeable':'not_approved'};
     if(path==='/merge_requests')return page([mr]);
     if(path==='/merge_requests/1')return json({...mr,head_pipeline:m.ci?{sha:m.head,status:m.ci==='failed'?'failed':'success'}:null});
     if(path==='/merge_requests/1/reviewers')return json(mr.reviewers.map(u=>({user:u,state:m.requested?'unreviewed':'reviewed'})));
@@ -104,5 +107,7 @@ for(const [name,{model,expect,skip=[]}] of Object.entries(scenarios))for(const [
     if('pending' in expect)assert.equal(row.pending,expect.pending);
     if('approved' in expect)assert.equal(row.approved,expect.approved);
     if('step' in expect)assert.equal(row.step?.kind,expect.step,row.step?.text);
+    if('yours' in expect)assert.equal(row.yours,expect.yours);
+    if('reason' in expect)assert.equal(row.reason,expect.reason);
   });
 }
