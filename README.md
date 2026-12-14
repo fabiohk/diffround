@@ -9,13 +9,29 @@ para um agente sem publicar comentários nem alterar o servidor Git.
 Precisa do Node 22 ou mais novo.
 
 ```sh
-npm install -g github:fabiohk/diffround
+git clone https://github.com/fabiohk/diffround.git
+cd diffround
+npm install -g "./$(npm pack --silent)"
 diffround start
 ```
 
 `start` abre o dashboard no navegador. Em **Conexões**, entre no GitHub,
 GitLab ou Bitbucket e escolha os repositórios; a fila aparece na hora.
-Enquanto o repositório for privado, a instalação usa o seu acesso do git a ele.
+Enquanto o repositório for privado, o `git clone` usa o seu acesso do git a ele.
+
+Para atualizar, pare o `diffround start` e rode na mesma pasta:
+
+```sh
+git pull
+npm install -g "./$(npm pack --silent)"
+diffround start
+```
+
+Não use `npm install -g github:fabiohk/diffround`. O npm 11, que vem com o
+Node 24 ou mais novo, instala assim apontando para uma pasta temporária que
+ele mesmo apaga, e o comando `diffround` fica quebrado mesmo com a instalação
+dizendo que deu certo. O `npm pack` gera o pacote na sua pasta, e instalar
+esse arquivo funciona em qualquer versão do npm.
 
 ## Veja funcionando
 
@@ -135,9 +151,8 @@ se `demo.html` foi reconstruído com `npm run build` depois de mudar o código.
 
 ## Conectar uma vez, usar na CLI e no dashboard
 
-Instale com `npm install -g github:fabiohk/diffround`, ou a partir do
-checkout com `npm pack` e `npm install -g ./diffround-0.9.0.tgz`. Você também
-pode trocar `diffround` por `node cli.mjs`.
+Instale como em [Comece em 2 minutos](#comece-em-2-minutos). Dentro do
+checkout, você também pode trocar `diffround` por `node cli.mjs`.
 
 ### Pelo dashboard
 

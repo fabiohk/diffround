@@ -42,3 +42,13 @@ jobs:
             echo "::error file=docs/demo::The CLI demos are out of date. Run npm run demo:cli and commit the result."
             exit 1
           }
+      - name: Global install from the packed tarball works
+        run: |
+          npm --version
+          npm install -g --prefix "$RUNNER_TEMP/global" "./$(npm pack --silent)"
+          test ! -L "$RUNNER_TEMP/global/lib/node_modules/diffround" || {
+            echo "::error::npm linked the global install to a folder instead of copying it."
+            exit 1
+          }
+          "$RUNNER_TEMP/global/bin/diffround" --help >/dev/null
+          test -f "$RUNNER_TEMP/global/lib/node_modules/diffround/demo.html"
