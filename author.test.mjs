@@ -41,8 +41,12 @@ test('drafts, closed PRs and other people\'s PRs get no author step', () => {
   assert.equal(row({author:'rui'}).step, null);
 });
 
-test('a provider merge state fills the gaps when reviews are not readable', () => {
-  assert.equal(row({reviewsComplete:false, merge:'ready'}).step.kind, 'ready');
+test('a provider merge state adds blockers but never makes your own PR ready by itself', () => {
+  assert.equal(row({merge:'ready'}).step.kind, 'waiting');
+  assert.equal(row({merge:'ready'}).reason, 'Esperando a primeira revisão.');
+  assert.equal(row({merge:'ready'}).yours, false);
+  assert.equal(row({reviewsComplete:false, merge:'ready'}).step.kind, 'waiting');
+  assert.match(row({reviewsComplete:false}).reason, /Não consegui ler/);
   assert.equal(row({reviewsComplete:false, merge:'changes'}).step.kind, 'changes');
   assert.equal(row({reviewsComplete:false, merge:'approvals'}).step.kind, 'waiting');
   assert.equal(row({reviewsComplete:false}).step.kind, 'waiting');
