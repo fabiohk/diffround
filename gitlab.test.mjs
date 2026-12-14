@@ -17,7 +17,10 @@ test('GitLab reads bounded MRs, maps explicit review requests and never invents 
     assert.equal(opts.method,'GET');assert.equal(opts.redirect,'error');
     assert.equal(opts.headers['PRIVATE-TOKEN'],'test-gitlab-secret');
     if(url.pathname==='/api/v4/user')return response({username:'Reviewer',email:'not part of normalized payload'});
-    assert.equal(url.pathname,'/api/v4/projects/group%2Fsubgroup%2Fproject/merge_requests');
+    const mr='/api/v4/projects/group%2Fsubgroup%2Fproject/merge_requests';
+    if(url.pathname===mr+'/7/reviewers')return response([{user:{username:'reviewer'},state:'unreviewed'}]);
+    if(/\/merge_requests\/\d+\/(reviewers|notes|versions)$/.test(url.pathname))return response([],200,{'x-next-page':''});
+    assert.equal(url.pathname,mr);
     assert.equal(url.searchParams.get('scope'),'all');assert.equal(url.searchParams.get('state'),'opened');
     if(url.searchParams.get('page')==='1')return response([
       row(7,{reviewers:[{username:'reviewer'}],head_pipeline:{sha:head,status:'success'}}),
@@ -28,13 +31,15 @@ test('GitLab reads bounded MRs, maps explicit review requests and never invents 
   const adapter=gitlabConnector({repos:['Group/Subgroup/Project'],token:'test-gitlab-secret',fetchImpl,pageSize:2});
   const raw=await adapter.read(), rows=workspaceRows(normalizeSnapshot(raw,'gitlab-live'));
   assert.deepEqual(adapter.projects,['group/subgroup/project']);
-  assert.deepEqual(urls.map(u=>u.searchParams.get('page')),[null,'1','2']);
+  assert.deepEqual(urls.filter(u=>u.pathname.endsWith('/merge_requests')).map(u=>u.searchParams.get('page')),['1','2']);
   assert.equal(raw.viewer,'Reviewer');assert.equal(raw.sync.publicOnly,false);
   assert.equal(raw.prs[0].webUrl,'https://gitlab.com/group/subgroup/project/-/merge_requests/7');
-  assert.ok(raw.prs.every(p=>!p.reviewsComplete&&!p.capabilities.commitAncestry&&!p.reviews.length));
-  assert.ok(raw.sync.warnings.some(w=>w.includes('não comprova histórico')));
+  // Notes and versions are read only for ready MRs; an empty note list is a complete history with no reviews.
+  assert.deepEqual(raw.prs.map(p=>[p.number,p.reviewsComplete,p.reviews.length]),[[7,true,0],[8,true,0],[9,false,0]]);
+  assert.deepEqual(raw.prs.map(p=>p.reviewers),[['reviewer'],[],[]]);
   assert.equal(inboxSection(rows.find(p=>p.number===7)),'now');
-  assert.equal(inboxSection(rows.find(p=>p.number===8)),'archive');
+  // Like on GitHub, a ready MR with no review yet is waiting for a first reviewer.
+  assert.equal(inboxSection(rows.find(p=>p.number===8)),'now');
   assert.equal(inboxSection(rows.find(p=>p.number===9)),'watch');
   assert.equal(rows.find(p=>p.number===7).ci,'passed');
   assert.equal(rows.find(p=>p.number===8).ci,'unknown');

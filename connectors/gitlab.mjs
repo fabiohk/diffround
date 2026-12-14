@@ -1,11 +1,15 @@
 import { setting, settingName } from '../settings.mjs';
 import { retryHint } from './rate-limit.mjs';
+import { latestReview } from '../engine.mjs';
+import { chainFromParents, headAt, outstanding, withdrawn } from './history.mjs';
 const host='gitlab.com';
 const endpoint='https://'+host+'/api/v4';
 const principal=value=>typeof value==='string' && /^[a-z0-9_][a-z0-9_.-]{0,254}$/i.test(value);
 const validSha=value=>typeof value==='string' && /^[a-f\d]{40}$/i.test(value);
 const stamp=value=>typeof value==='string' && Number.isFinite(Date.parse(value));
 const positive=value=>Number.isSafeInteger(value)&&value>0;
+// GitLab's user objects do not say who is a bot; project and group tokens and service accounts follow these names.
+const botName=value=>/(?:^|[_.-])bot(?:$|[_.-]|\d)|bot$|^gitlabduo$/i.test(value);
 const pathPart=value=>typeof value==='string' && /^[a-z0-9_][a-z0-9_.-]{0,254}$/i.test(value);
 
 export class GitlabSourceError extends Error {
@@ -44,7 +48,7 @@ export function gitlabMergeState(row){
   if(row?.has_conflicts===true)return 'conflict';
   return Object.hasOwn(mergeStates,row?.detailed_merge_status??'')?mergeStates[row.detailed_merge_status]:'unknown';
 }
-function rowFromMergeRequest(row,repo){
+function rowFromMergeRequest(row,repo,history){
   if(!row||!positive(row.iid)||typeof row.title!=='string'||!row.title.trim()||row.state!=='opened')return null;
   const head=validSha(row.sha)?row.sha.toLowerCase():'';
   const draft=typeof row.draft==='boolean'?row.draft:typeof row.work_in_progress==='boolean'?row.work_in_progress:null;
@@ -56,9 +60,29 @@ function rowFromMergeRequest(row,repo){
     base:typeof row.target_branch==='string'?row.target_branch.slice(0,200):'',
     webUrl:'https://'+host+'/'+repo+'/-/merge_requests/'+row.iid,
     ci:ciState(head,row.head_pipeline),merge:gitlabMergeState(row),reviews:[],linearCommits:[],
-    reviewsComplete:false,capabilities:{reviews:false,commitAncestry:false}};
+    reviewsComplete:false,capabilities:{reviews:history,commitAncestry:history}};
 }
-export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=40,pageSize=20}={}){
+const approvalNote=body=>body==='approved this merge request'?'APPROVED':
+  body==='unapproved this merge request'?'UNAPPROVED':/^requested changes\b/.test(body)?'CHANGES_REQUESTED':null;
+// Turns MR notes into reviews. Comments count as reviews, as on GitHub; approvals and change requests come from system notes.
+export function gitlabReviews(notes,versions){
+  const reviews=[],unapproved=[];
+  for(const note of notes){
+    const by=note?.author?.username;
+    if(!principal(by)||!stamp(note.created_at)||typeof note.body!=='string')continue;
+    const actorType=botName(by)?'bot':'human';
+    if(note.system===true){
+      const kind=approvalNote(note.body.trim());
+      if(kind==='UNAPPROVED')unapproved.push({by:by.toLowerCase(),at:note.created_at});
+      else if(kind)reviews.push({by,actorType,state:kind,at:note.created_at,commit:headAt(versions,note.created_at)});
+      continue;
+    }
+    const diffHead=note.type==='DiffNote'&&validSha(note.position?.head_sha)?note.position.head_sha.toLowerCase():null;
+    reviews.push({by,actorType,state:'COMMENTED',at:note.created_at,commit:diffHead??headAt(versions,note.created_at)});
+  }
+  return withdrawn(reviews,r=>!unapproved.some(u=>u.by===r.by.toLowerCase()&&Date.parse(u.at)>=Date.parse(r.at)));
+}
+export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=20,pageSize=20}={}){
   const projects=gitlabRepositoryList(repos);
   if(typeof token!=='string'||token.length>4096||/[\r\n]/.test(token))throw new Error('Credencial GitLab inválida.');
   if(!token&&!principal(publicViewer))throw new Error('Uma credencial ou o modo público com login é necessário.');
@@ -83,10 +107,57 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
     const link=response.headers?.get('link')??'';
     return {data,next:!!header||/rel="next"/i.test(link),paginationKnown:header!==null||!!link};
   }
+  const keep=signal=>err=>{if(err.kind==='rate'||err.kind==='auth'||signal.aborted)throw err;return null;};
+  // Reads every page up to a bound; null means the list may be longer than what was read.
+  async function pages(path,signal,limit){
+    const rows=[];
+    for(let page=1;page<=limit;page++){
+      const got=await get(path+(path.includes('?')?'&':'?')+'per_page=100&page='+page,signal);
+      if(!Array.isArray(got.data)||got.data.length>100)throw fail(502);
+      rows.push(...got.data);
+      if(!(got.next||(!got.paginationKnown&&got.data.length===100)))return rows;
+    }
+    return null;
+  }
+  async function enrich(item,viewer,signal){
+    const counts={reviews:0,ancestry:0};
+    if(item.draft!==false)return counts;
+    const route='/projects/'+encodeURIComponent(item.identity.project)+'/merge_requests/'+item.number;
+    const own=item.author.toLowerCase()===viewer.toLowerCase();
+    const [single,reviewerRows,notes,versionRows]=await Promise.all([
+      own?get(route,signal).then(r=>r.data).catch(keep(signal)):null,
+      get(route+'/reviewers',signal).then(r=>Array.isArray(r.data)?r.data:null).catch(keep(signal)),
+      token?pages(route+'/notes?sort=asc&order_by=created_at',signal,5).catch(keep(signal)):null,
+      token?pages(route+'/versions',signal,3).catch(keep(signal)):null]);
+    // The MR list never includes the pipeline; only the single MR read says how CI went on the current head.
+    if(single&&String(single.sha??'').toLowerCase()===item.head){
+      item.ci=ciState(item.head,single.head_pipeline);
+      item.merge=gitlabMergeState(single);
+    }
+    const versions=Array.isArray(versionRows)?versionRows.filter(v=>validSha(v?.head_commit_sha)&&stamp(v.created_at))
+      .map(v=>({sha:v.head_commit_sha.toLowerCase(),at:v.created_at})):null;
+    if(token&&Array.isArray(notes)&&versions&&versions.length===versionRows.length){
+      item.reviews=gitlabReviews(notes,versions);
+      item.reviewsComplete=true;
+    }else if(token)counts.reviews++;
+    // GitLab keeps reviewers listed after they review; "unreviewed" is the state of a pending or repeated request.
+    if(Array.isArray(reviewerRows))item.reviewers=[...new Set(reviewerRows.filter(r=>r?.state==='unreviewed')
+      .map(r=>r.user?.username).filter(principal))];
+    else item.reviewers=outstanding(item.reviewers,item.reviews);
+    if(!item.reviewsComplete)return counts;
+    const before=latestReview(item,viewer)?.commit;
+    if(before&&before!==item.head){
+      const commits=await pages(route+'/commits',signal,3).catch(keep(signal));
+      if(Array.isArray(commits))item.linearCommits=chainFromParents(commits.filter(c=>validSha(c?.id)&&Array.isArray(c.parent_ids))
+        .map(c=>({sha:c.id.toLowerCase(),parents:c.parent_ids.filter(validSha).map(x=>x.toLowerCase())})),before,item.head);
+      if(!item.linearCommits.length)counts.ancestry++;
+    }
+    return counts;
+  }
   return {
     id:'gitlab',projects,
     async read(){
-      const signal=AbortSignal.timeout(40000);
+      const signal=AbortSignal.timeout(45000);
       const viewer=token?(await get('/user',signal)).data?.username:publicViewer;
       if(!principal(viewer))throw new GitlabSourceError('auth','Não consegui identificar a pessoa revisora no GitLab.');
       const warnings=[],prs=[];
@@ -105,7 +176,7 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
             throw err;
           }
           if(!Array.isArray(got.data)||got.data.length>perPage)throw fail(502);
-          const pageRows=got.data.map(row=>rowFromMergeRequest(row,repo));
+          const pageRows=got.data.map(row=>rowFromMergeRequest(row,repo,!!token));
           if(pageRows.some(row=>!row))throw fail(502);
           for(const row of pageRows){
             if(seen.has(row.number)){truncated=true;continue;}
@@ -118,7 +189,14 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
         }
         if(truncated)warnings.push('Lista limitada aos '+maxOpen+' MRs abertos atualizados mais recentemente em '+repo+'; atualize pra conferir mudanças.');
       }
-      if(prs.length)warnings.push('GitLab: pedidos de revisão e MRs próprios são visíveis. Este conector não comprova histórico de reviews nem retorno por commits novos.');
+      let partialReviews=0,partialAncestry=0;
+      for(let i=0;i<prs.length;i+=3){
+        const counts=await Promise.all(prs.slice(i,i+3).map(item=>enrich(item,viewer,signal)));
+        for(const c of counts){partialReviews+=c.reviews;partialAncestry+=c.ancestry;}
+      }
+      if(!token&&prs.length)warnings.push('Modo público do GitLab: sem token, o GitLab não mostra comentários nem aprovações, então a fila não sabe quem já revisou.');
+      if(partialReviews)warnings.push('Histórico de revisão incompleto em '+partialReviews+' MR(s). Não assumi que ainda não foram revisados.');
+      if(partialAncestry)warnings.push('Não consegui provar o retorno de '+partialAncestry+' MR(s) pela cadeia de commits.');
       return {schemaVersion:1,viewer,asOf:new Date().toISOString(),prs,sync:{warnings,projects:[...projects],publicOnly:!token}};
     }
   };

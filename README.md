@@ -177,7 +177,7 @@ checkout, você também pode trocar `diffround` por `node cli.mjs`.
 | --- | --- | --- |
 | GitHub | [Tokens classic](https://github.com/settings/tokens/new?scopes=repo&description=DiffRound) | `repo`. Um token fine-grained com leitura em Pull requests, Contents e Commit statuses também serve, mas o GitHub não deixa esse tipo de token ler os checks, então o CI dos seus PRs aparece como desconhecido. |
 | GitLab | [Access tokens](https://gitlab.com/-/user_settings/personal_access_tokens?name=DiffRound&scopes=read_api) | `read_api` |
-| Bitbucket | [Tokens de API da Atlassian](https://id.atlassian.com/manage-profile/security/api-tokens) | `read:pullrequest:bitbucket` e `read:user:bitbucket`, com o e-mail da conta Atlassian |
+| Bitbucket | [Tokens de API da Atlassian](https://id.atlassian.com/manage-profile/security/api-tokens) | `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`, com o e-mail da conta Atlassian |
 
 O token fica só neste computador, em `credentials.json` no perfil local
 (legível só por você), e o navegador nunca recebe um token de volta.
@@ -223,8 +223,8 @@ diffround serve
 
 `diffround discover` faz a mesma busca na CLI e não salva nada. No GitHub ela usa
 a busca de PRs (`author:@me` e `review-requested:@me`); no GitLab, seus MRs e os
-que pedem sua revisão; no Bitbucket, só os PRs que você abriu, porque a API não
-lista pedidos de revisão entre workspaces.
+que pedem sua revisão; no Bitbucket, só os PRs que você abriu em cada workspace, porque a API não
+tem busca por pedidos de revisão.
 
 `connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
 Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
@@ -253,9 +253,9 @@ ou passe `--input arquivo.json` a um comando de fila da CLI.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
-| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Autor, pedido de revisão, histórico de reviews e commits posteriores quando a comparação prova a cadeia. Nos seus PRs, também CI (checks e status) e conflito com a base. |
-| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Autor, revisores e CI somente se a API devolver a pipeline do commit atual. Nos seus MRs, o estado de merge que o GitLab informa (conflito, aprovação, pedido de mudanças). Não infere histórico ou retorno. |
-| Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:pullrequest:bitbucket` e `read:user:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | Autor e revisores visíveis. Atribuição não prova que o PR ainda não foi revisado. Histórico, CI e retorno não confirmados. |
+| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Pedido de revisão, reviews (comentário, aprovação, pedido de mudanças) com o commit revisado, e commits novos desde a sua revisão quando a cadeia de commits prova. Nos seus PRs, também CI e conflito com a base. |
+| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge. |
+| Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | O mesmo que no GitHub, pela atividade do PR: comentários, aprovações e pedidos de mudanças, ligados ao push daquele momento. Nos seus PRs, os builds do commit atual. O Bitbucket não tem como pedir revisão de novo, então só commits novos trazem o PR de volta. |
 
 Para um teste público de GitLab, use seu login em `--viewer`; para
 Bitbucket, use o UUID da conta, com ou sem chaves. As variáveis de token

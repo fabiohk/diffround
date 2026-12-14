@@ -205,7 +205,7 @@ const uiTokenHelp={
   gitlab:{url:'https://gitlab.com/-/user_settings/personal_access_tokens?name=DiffRound&scopes=read_api',label:'Criar token no GitLab',
     text:'Token pessoal com o escopo read_api.'},
   bitbucket:{url:'https://id.atlassian.com/manage-profile/security/api-tokens',label:'Criar token na Atlassian',
-    text:'Token de API com read:pullrequest:bitbucket e read:user:bitbucket, mais o e-mail da sua conta Atlassian.'}
+    text:'Token de API com read:user:bitbucket, read:workspace:bitbucket, read:repository:bitbucket e read:pullrequest:bitbucket, mais o e-mail da sua conta Atlassian.'}
 };
 // The demo shows the same screen with a pretend login: nothing is sent or saved.
 const uiDemoSuggestions={github:['atlas/api','atlas/web'],gitlab:['atlas/infra'],bitbucket:['atlas/mobile']};

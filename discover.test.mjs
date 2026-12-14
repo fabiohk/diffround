@@ -40,7 +40,8 @@ test('Bitbucket suggestions list the repositories of your open PRs',async()=>{
   const id='{12345678-1234-1234-1234-123456789abc}';
   const {fetchImpl}=watch([
     [u=>u.pathname==='/2.0/user',{uuid:id}],
-    [u=>u.pathname==='/2.0/pullrequests/'+encodeURIComponent(id),{values:[{destination:{repository:{full_name:'time/app'}}}]}]
+    [u=>u.pathname==='/2.0/user/workspaces',{values:[{workspace:{slug:'Time'}},{workspace:{slug:'../x'}}]}],
+    [u=>u.pathname==='/2.0/workspaces/time/pullrequests/'+encodeURIComponent(id),{values:[{destination:{repository:{full_name:'time/app'}}}]}]
   ]);
   assert.deepEqual(await discoverRepositories('bitbucket',{fetchImpl,credential:async()=>({token:'t',email:''})}),
     [{repo:'time/app',authored:1,review:0}]);
@@ -86,7 +87,14 @@ test('GitLab and Bitbucket pick lists use the projects you are a member of',asyn
   const gl=watch([[u=>u.pathname==='/api/v4/projects',[{path_with_namespace:'Grupo/Sub/App'},{path_with_namespace:'x'}]]]);
   assert.deepEqual(await listRepositories('gitlab',{fetchImpl:gl.fetchImpl,credential:async()=>({token:'t'})}),['grupo/sub/app']);
   assert.equal(gl.calls[0].url.searchParams.get('membership'),'true');
-  const bb=watch([[u=>u.pathname==='/2.0/repositories',{values:[{full_name:'ws/mobile'},{full_name:'bad name/x'}]}]]);
-  assert.deepEqual(await listRepositories('bitbucket',{fetchImpl:bb.fetchImpl,credential:async()=>({token:'t'})}),['ws/mobile']);
+  // Bitbucket no longer lists repositories across workspaces, so each workspace is read on its own.
+  const bb=watch([[u=>u.pathname==='/2.0/user/workspaces',{values:[{workspace:{slug:'ws'}},{workspace:{slug:'team'}}]}],
+    [u=>u.pathname==='/2.0/repositories/ws',{values:[{full_name:'ws/mobile'},{full_name:'bad name/x'}]}],
+    [u=>u.pathname==='/2.0/repositories/team',{values:[{full_name:'team/api'}]}]]);
+  assert.deepEqual(await listRepositories('bitbucket',{fetchImpl:bb.fetchImpl,credential:async()=>({token:'t'})}),['ws/mobile','team/api']);
+  assert.equal(bb.calls[1].url.searchParams.get('role'),'member');
+  const denied=async()=>new Response('{}',{status:403});
+  await assert.rejects(listRepositories('bitbucket',{fetchImpl:denied,credential:async()=>({token:'t'})}),
+    e=>e.kind==='scope'&&/read:workspace:bitbucket/.test(e.message));
   await assert.rejects(listRepositories('svn',{}),TypeError);
 });
