@@ -29,6 +29,8 @@ test('Bitbucket GET uses canonical reviewer UUID, no invented review or ancestry
       assert.equal(opts.redirect,'error');
       assert.equal(opts.headers.Authorization,'Basic '+Buffer.from('owner@example.org:fake-token').toString('base64'));
       if(u.pathname.endsWith('/user'))return json({uuid:'{'+me+'}'});
+      // History the token cannot read leaves reviews unproven instead of guessing them from participants.
+      if(/\/pullrequests\/23\//.test(u.pathname))return json({error:{message:'no access'}},403);
       assert.equal(u.searchParams.get('state'),'OPEN');
       assert.match(u.searchParams.get('fields'),/values\.reviewers\.uuid/);
       return json({values:[record],next:'https://not-bitbucket.invalid/untrusted'});
@@ -44,7 +46,9 @@ test('Bitbucket GET uses canonical reviewer UUID, no invented review or ancestry
   assert.deepEqual(p.linearCommits,[]);
   assert.equal(p.webUrl,'https://bitbucket.org/workspace/project/pull-requests/23');
   assert.ok(raw.sync.warnings.some(w=>w.includes('20 PRs')));
-  assert.deepEqual(paths,['/2.0/user','/2.0/repositories/workspace/project/pullrequests']);
+  assert.deepEqual(paths,['/2.0/user','/2.0/repositories/workspace/project/pullrequests',
+    '/2.0/repositories/workspace/project/pullrequests/23/activity','/2.0/repositories/workspace/project/pullrequests/23/commits']);
+  assert.ok(raw.sync.warnings.some(w=>w.includes('Histórico de revisão incompleto')));
   assert.doesNotMatch(JSON.stringify(raw),/fake-token|owner@example.org|unrelated PR body/);
 });
 test('public lists do not guess draft nor reviewer visibility, and errors do not become empty success',async()=>{

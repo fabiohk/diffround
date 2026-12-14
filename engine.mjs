@@ -28,6 +28,8 @@ export function classify(pr, viewer) {
   const human = humanReviews(pr);
   const last = latestReview(pr,viewer);
   if (last) {
+    // Every provider lists a pending request; asking again after your review puts the change back on you.
+    if ((pr.reviewers ?? []).some(name => actor(name) === actor(viewer))) return result('again', 'Pediram sua revisão de novo.');
     const chain = pr.linearCommits ?? [];
     const reviewIndex = chain.indexOf(last.commit);
     const headIndex = chain.indexOf(pr.head);

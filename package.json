@@ -19,6 +19,7 @@
     "connectors.test.mjs",
     "gitlab.test.mjs",
     "bitbucket.test.mjs",
+    "parity.test.mjs",
     "demo.html",
     "demo.mjs",
     "engine.mjs",
