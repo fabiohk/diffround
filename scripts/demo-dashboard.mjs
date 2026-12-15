@@ -38,8 +38,8 @@ try {
     await page.keyboard.press('Escape');
     await page.locator('#nav [data-view]').nth(0).click(); await frame(2);
     await context.close();
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '1', '-i', join(frames, 'f%03d.png'),
-      '-vf', 'fps=1,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4',
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '2', '-i', join(frames, 'f%03d.png'),
+      '-vf', 'fps=2,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4',
       join(out, 'dashboard.gif')]);
     console.log('docs/demo/dashboard.gif');
   }
