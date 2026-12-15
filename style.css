@@ -26,6 +26,9 @@ a{color:var(--focus);text-underline-offset:3px}
 .rail-label{color:var(--navy-muted);padding:0 10px 3px}
 #nav,.rail-bottom{display:grid;gap:3px}
 .rail-link,.nav-item{display:flex;align-items:center;gap:9px;text-align:left;min-width:0;width:100%;border:0;border-radius:8px;color:#d4e0f0;background:none;padding:9px 9px;font-weight:600;font-size:.875rem;min-height:41px}
+/* The name gives way before the count does: a long label ends in an ellipsis and the count stays inside the button. */
+.nav-item .label,.rail-link .rail-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-item .counter,.nav-item .icon,.rail-link .icon{flex-shrink:0}
 .rail-link:hover,.nav-item:hover{background:#fff1}
 .nav-item[aria-current=page]{background:var(--lime);color:var(--navy-strong)}
 .nav-item .label{flex:1}
@@ -87,6 +90,7 @@ select{padding:4px;background:var(--panel);border:1px solid var(--line);border-r
 .facts dd{font-size:.85rem;font-weight:720;overflow-wrap:anywhere;margin-top:2px}
 .facts .bad{color:var(--fail)}.facts .ok{color:var(--ok)}
 .caption{color:var(--muted);font-size:.79rem}
+.inspect-block>.caption{margin-top:10px}
 .note{border-radius:7px;background:var(--warm-bg);color:var(--warm);padding:8px 10px;margin-top:7px}
 .note ul{margin:4px 0;padding-left:17px}
 .empty{margin-top:13px;border:1px dashed #b8ccdf;padding:15px;color:var(--muted);border-radius:8px;background:#f7fafd}

@@ -14,6 +14,7 @@ on:
       - workspace.mjs
       - build.mjs
       - scripts/demo-dashboard.mjs
+      - scripts/layout-check.mjs
       - .github/workflows/demos.yml
   pull_request:
     paths:
@@ -26,6 +27,7 @@ on:
       - workspace.mjs
       - build.mjs
       - scripts/demo-dashboard.mjs
+      - scripts/layout-check.mjs
       - .github/workflows/demos.yml
 
 permissions:
@@ -84,3 +86,13 @@ jobs:
             sleep 5
           done
           exit 1
+      # Every view and dialog at common widths, phone to desktop. Fails when something spills out of its box.
+      - name: Check the layout
+        run: node scripts/layout-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-shots
+          path: layout-shots/
+          if-no-files-found: ignore
+          retention-days: 14
