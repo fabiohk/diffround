@@ -31,9 +31,16 @@ export async function bitbucketCredential({publicOnly=false,viewer='',env=proces
     return {token:'',email:'',publicViewer:uuid(viewer)};
   }
   if(viewer)throw new Error('--viewer do Bitbucket só é aceito no modo público; com credencial, o usuário vem da API.');
-  const token=setting('BITBUCKET_TOKEN',env)?.trim()??'';
-  const email=setting('BITBUCKET_EMAIL',env)?.trim()??'';
-  if(!token||!validToken(token)||email&&!validEmail(email))throw new BitbucketSourceError('auth','Configure '+settingName('BITBUCKET_TOKEN',env)+' no terminal e, para token de API Atlassian, '+settingName('BITBUCKET_EMAIL',env)+'.');
+  let token=setting('BITBUCKET_TOKEN',env)?.trim()??'';
+  let email=setting('BITBUCKET_EMAIL',env)?.trim()??'';
+  // Atlassian's twg CLI reads its Bitbucket token from these two variables; one token can serve both tools.
+  // A DiffRound token, from the terminal or saved in Conexões, still comes first.
+  if(!token&&env.TWG_BBC_TOKEN?.trim()){
+    token=env.TWG_BBC_TOKEN.trim();email=env.TWG_USER?.trim()??'';
+    if(!validToken(token)||!validEmail(email))throw new BitbucketSourceError('auth','TWG_BBC_TOKEN precisa de TWG_USER com o e-mail da conta Atlassian.');
+    return {token,email,publicViewer:''};
+  }
+  if(!token||!validToken(token)||email&&!validEmail(email))throw new BitbucketSourceError('auth','Configure '+settingName('BITBUCKET_TOKEN',env)+' no terminal e, para token de API Atlassian, '+settingName('BITBUCKET_EMAIL',env)+', ou use TWG_BBC_TOKEN e TWG_USER do twg.');
   return {token,email,publicViewer:''};
 }
 const fields=['next','values.id','values.title','values.state','values.draft','values.author.uuid','values.author.display_name','values.created_on',

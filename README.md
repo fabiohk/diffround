@@ -192,6 +192,11 @@ e [`glab auth login`](https://docs.gitlab.com/cli/auth/login/) no GitLab. Com o
 glab, tanto o login pelo navegador (OAuth) quanto um token pessoal servem; o
 DiffRound pede o token ao glab a cada leitura, então um login OAuth renovado
 pelo glab continua valendo com o dashboard aberto.
+No Bitbucket, o DiffRound também aceita o token de API configurado para o
+[twg](https://atlassian.github.io/twg-cli/), a CLI da Atlassian: as variáveis
+`TWG_BBC_TOKEN` e `TWG_USER` (o e-mail da conta). O login do twg pelo navegador
+não dá acesso ao Bitbucket, e o token precisa das mesmas quatro permissões de
+leitura da tabela acima.
 
 #### Entrar com GitHub
 
