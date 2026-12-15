@@ -868,7 +868,8 @@ async function uiLoadRemote({quiet=false}={}){
   const before=uiConnected?uiNowCount():0;
   uiLoading=true;if(!quiet)uiStatus='Buscando nas origens configuradas…';uiRender();
   try{
-    const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-DiffRound-Request':'1'},cache:'no-store'});
+    // Only the automatic refresh may reuse the server's last read; anything you start reads the sources again.
+    const res=await fetch('/api/snapshot',{method:'POST',headers:{'X-DiffRound-Request':'1',...(quiet?{}:{'X-DiffRound-Fresh':'1'})},cache:'no-store'});
     const result=await res.json();
     if(id!==uiSyncVersion)return false;
     if(!res.ok&&result.setup===true){
@@ -893,7 +894,7 @@ async function uiLoadRemote({quiet=false}={}){
       const added=uiNowCount()-before;
       if(!warnings&&added>0)uiToast(added===1?'Um PR novo em Agora.':added+' PRs novos em Agora.');
       if(!warnings)uiStatus='';
-    }else if(!warnings)uiToast(result.cached?'Fila já está atualizada.':'Fila atualizada direto das origens.');
+    }else if(!warnings)uiToast('Fila atualizada direto das origens.');
     return true;
   }catch(e){
     if(id!==uiSyncVersion)return false;

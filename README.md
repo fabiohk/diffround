@@ -305,7 +305,8 @@ pertencem ao terminal/gerenciador de segredos, nunca à URL, à página, ao
 snapshot ou ao repositório. O serviço escuta apenas `127.0.0.1`.
 Quando consulta mais de uma origem, uma falha mantém a última fila
 em vez de omitir silenciosamente o provedor. A primeira leitura mostra o
-erro. O cache de 30 segundos é só em memória.
+erro. O cache de 30 segundos é só em memória e vale só para a
+atualização automática: o botão Atualizar sempre lê as origens de novo.
 
 **A demo hospedada continua fictícia.** O modo conectado está no dashboard
 local. Instalação multiusuário no navegador e suporte a GitLab self-managed,

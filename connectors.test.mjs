@@ -116,6 +116,10 @@ test('dashboard serves local same-origin reads, collapses refreshes, and does no
     assert.equal(res.headers.get('cache-control'),'private, no-store');
   }
   assert.equal((await (await read()).json()).cached,true);
+  // Atualizar asks for a fresh read and skips the cache, even inside the 30 seconds.
+  const fresh=await fetch(origin+'/api/snapshot',{method:'POST',headers:{Origin:origin,'X-DiffRound-Request':'1','X-DiffRound-Fresh':'1'}});
+  assert.equal(fresh.status,200);assert.equal((await fresh.json()).cached,false);assert.equal(calls,2);
+  assert.equal((await (await read()).json()).cached,true);assert.equal(calls,2);
   time=34000;fail=true;
   const err=await read();assert.equal(err.status,502);
   assert.doesNotMatch(await err.text(),/upstream secret/);

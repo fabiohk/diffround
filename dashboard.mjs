@@ -261,7 +261,9 @@ export function createDashboardServer({connector,offlineDemo=false,setup=null,ht
     }
     if(!live){reply(res,409,{error:'Conecte um repositório para ver sua fila.',setup:true});return;}
     try{
-      if(cached&&now()-cachedAt<cacheMs){
+      // The Atualizar button asks for a fresh read; the cache only spares the sources from repeated background reads.
+      const fresh=req.headers['x-diffround-fresh']==='1';
+      if(!fresh&&cached&&now()-cachedAt<cacheMs){
         const local=await readQueueMarks(cachedNormalized,queueOptions);
         reply(res,200,{...cached,cached:true,local,...await trophiesFor(cachedNormalized,local)});return;
       }
