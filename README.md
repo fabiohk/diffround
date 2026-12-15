@@ -39,24 +39,31 @@ esse arquivo funciona em qualquer versão do npm.
 
 ### Uma rodada de verdade, com duas contas
 
-[▶ Vídeo: uma rodada completa no GitLab](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round.webm)
-(2 min 41 s, webm, 34 MB; está na [release demo-gitlab-2026-12-15](https://github.com/fabiohk/diffround/releases/tag/demo-gitlab-2026-12-15),
-fora do histórico do git).
+Vídeos de uma rodada completa, acelerados nas esperas (o canto mostra a velocidade):
+
+- [▶ GitHub](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-rapido.mp4)
+  (41 s, mp4, 1,7 MB; [webm](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-rapido.webm),
+  [versão em tempo real, 2 min 26 s](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-v2.webm))
+- [▶ GitLab](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-rapido.mp4)
+  (45 s, mp4, 2,2 MB; [webm](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-rapido.webm),
+  [versão em tempo real, 2 min 49 s](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-v3.webm))
+
+Os vídeos ficam nas releases [demo-github-2026-12-15](https://github.com/fabiohk/diffround/releases/tag/demo-github-2026-12-15)
+e [demo-gitlab-2026-12-15](https://github.com/fabiohk/diffround/releases/tag/demo-gitlab-2026-12-15), fora do histórico do git.
 
 Duas contas reais num projeto de teste, cada uma com um agente e o próprio
 dashboard. À esquerda o autor (Claude Code), à direita o revisor (Codex),
 embaixo o log da rodada. Cada agente só age quando o `diffround watch` diz que
 é a vez dele:
 
-1. O autor abre o MR e o DiffRound põe o revisor em **Agora**.
+1. O autor abre o PR (MR no GitLab) e o DiffRound põe o revisor em **Agora**.
 2. O revisor pede mudanças; em 1 ou 2 segundos a vez volta para o autor
    ("pediu mudanças no commit atual").
-3. O autor envia os ajustes e pede revisão de novo; o MR volta para o revisor.
+3. O autor envia os ajustes e pede revisão de novo; o PR volta para o revisor.
 4. O revisor aprova, o autor vê "Aprovado. Confira o CI antes do merge." e faz
    o merge.
 
-A mesma rodada passou no GitHub (PR com pedido de mudanças, ajuste, aprovação e
-merge). O roteiro que monta as rodadas fica no repositório
+O roteiro que monta as rodadas fica no repositório
 [diffround-lab](https://github.com/fabiohk/diffround-lab/tree/lab-runner).
 
 ### Demo embutida
