@@ -61,8 +61,8 @@ try {
         await page.screenshot({ path: join(shots, tag + '.png'), fullPage: true });
         const { found, soft } = await page.evaluate(measure);
         for (const f of found) problems.push(`${tag}: ${f}`);
-        // Width alone decides whether a name fits; the narrow layouts may shorten a name, the wide ones should not.
-        if (width >= 1024) for (const s of soft) warnings.push(`${tag}: ${s}`);
+        // A menu name may end in an ellipsis on a narrow screen, never from 1024px up.
+        for (const s of soft) (width >= 1024 ? problems : warnings).push(`${tag}: ${s}`);
       };
       const close = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(150); };
       const views = await page.locator('#nav [data-view]').count();

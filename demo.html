@@ -277,11 +277,14 @@ a.quiet,a.primary{text-decoration:none}
 dialog::backdrop{background:var(--backdrop)}
 .toast{background:var(--accent-solid);color:var(--accent-on)}
 @media(max-width:1060px){
- .shell{grid-template-columns:200px minmax(0,1fr)}
- .rail{padding-inline:9px}
- .nav-item,.rail-link{gap:7px;padding-inline:8px}
+ .shell{grid-template-columns:212px minmax(0,1fr)}
+ .rail{padding-inline:8px}
  .workgrid{grid-template-columns:minmax(0,1.25fr) minmax(225px,1fr);padding-inline:14px}
  .brand{gap:7px}.brand strong{font-size:1.06rem}
+}
+/* Only while the menu is still a column; the phone menu sets its own spacing. */
+@media(min-width:861px) and (max-width:1060px){
+ .nav-item,.rail-link{gap:7px;padding-inline:8px}
 }
 @media(max-width:860px){
  .rail{padding:10px 12px 8px;border-right:0;border-bottom:1px solid var(--line)}
