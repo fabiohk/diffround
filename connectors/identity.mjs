@@ -11,7 +11,7 @@ const lookups={
     return clean(data?.login);
   },
   async gitlab({token,fetchImpl,signal}){
-    const data=await getJson(fetchImpl,'https://gitlab.com/api/v4/user',{Accept:'application/json','PRIVATE-TOKEN':token},'gitlab',signal);
+    const data=await getJson(fetchImpl,'https://gitlab.com/api/v4/user',{Accept:'application/json',Authorization:'Bearer '+token},'gitlab',signal);
     return clean(data?.username);
   },
   async bitbucket({token,email,fetchImpl,signal}){

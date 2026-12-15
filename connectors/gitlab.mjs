@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { setting, settingName } from '../settings.mjs';
 import { retryHint } from './rate-limit.mjs';
 import { latestReview } from '../engine.mjs';
@@ -24,15 +26,27 @@ export function gitlabRepositoryList(repos){
   });
   return [...new Set(canonical)];
 }
-export async function gitlabCredential({publicOnly=false,viewer='',env=process.env}={}){
+const launch=promisify(execFile);
+// glab keeps its login in the system keyring or its config file. An OAuth login (glab auth login --web) expires after
+// about two hours and glab renews it when it makes a call, so one call comes first; a personal token is read as is.
+export async function glabToken(run=launch){
+  const glab=(...args)=>run('glab',args,{timeout:10000,maxBuffer:65536}).then(r=>String(r.stdout??'').trim());
+  const oauth=await glab('config','get','is_oauth2','--host',host).catch(()=>'');
+  if(oauth==='true')await glab('api','user','--hostname',host).catch(()=>'');
+  const token=await glab('config','get','token','--host',host);
+  return token&&token.length<=4096&&!/\s/.test(token)?token:'';
+}
+export async function gitlabCredential({publicOnly=false,viewer='',env=process.env,run=launch}={}){
   if(publicOnly){
     if(!principal(viewer))throw new Error('No modo --public, informe --viewer com seu login GitLab.');
     return {token:'',publicViewer:viewer};
   }
   if(viewer)throw new Error('--viewer só é usado com --public. Com credencial, a identidade vem do GitLab.');
   const token=setting('GITLAB_TOKEN',env)?.trim();
-  if(!token)throw new GitlabSourceError('auth','Configure '+settingName('GITLAB_TOKEN',env)+' no terminal com a permissão read_api do GitLab.');
-  return {token,publicViewer:''};
+  if(token)return {token,publicViewer:''};
+  const fromGlab=await glabToken(run).catch(()=>'');
+  if(fromGlab)return {token:fromGlab,publicViewer:'',renew:()=>glabToken(run)};
+  throw new GitlabSourceError('auth','Não encontrei login do GitLab. Use glab auth login ou configure '+settingName('GITLAB_TOKEN',env)+' no terminal com a permissão read_api.');
 }
 function ciState(head,pipeline){
   // A pipeline from another head is not evidence of the current CI result.
@@ -82,20 +96,24 @@ export function gitlabReviews(notes,versions){
   }
   return withdrawn(reviews,r=>!unapproved.some(u=>u.by===r.by.toLowerCase()&&Date.parse(u.at)>=Date.parse(r.at)));
 }
-export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=globalThis.fetch,maxOpen=20,pageSize=20}={}){
+export function gitlabConnector({repos,token='',publicViewer='',renew=null,fetchImpl=globalThis.fetch,maxOpen=20,pageSize=20}={}){
   const projects=gitlabRepositoryList(repos);
   if(typeof token!=='string'||token.length>4096||/[\r\n]/.test(token))throw new Error('Credencial GitLab inválida.');
   if(!token&&!principal(publicViewer))throw new Error('Uma credencial ou o modo público com login é necessário.');
   if(!positive(maxOpen)||maxOpen>100||!positive(pageSize)||pageSize>50)throw new Error('Limites inválidos para o conector GitLab.');
+  if(renew!==null&&(typeof renew!=='function'||!token))throw new Error('Credencial GitLab inválida.');
+  // A glab login can be renewed between reads; the dashboard keeps one connector for hours.
+  let current=token;
   function fail(status,headers){
     if(status===429||status===403&&headers?.get('retry-after'))return new GitlabSourceError('rate','O GitLab limitou as leituras. Aguarde antes de atualizar.'+retryHint(headers));
-    if(status===401)return new GitlabSourceError('auth','A credencial do GitLab expirou ou é inválida. Renove o token e reinicie.');
+    if(status===401)return new GitlabSourceError('auth','A credencial do GitLab expirou ou é inválida. Renove o token ou rode glab auth login de novo.');
     if(status===403||status===404)return new GitlabSourceError('access','O GitLab não deu acesso ao recurso. Confira o projeto e as permissões.');
     return new GitlabSourceError('upstream','O GitLab não respondeu como esperado. Tente atualizar novamente.');
   }
   async function get(path,signal){
     const headers={'Accept':'application/json','User-Agent':'DiffRound'};
-    if(token)headers['PRIVATE-TOKEN']=token;
+    // Bearer takes personal tokens and the OAuth token from glab alike; PRIVATE-TOKEN takes only the first.
+    if(current)headers.Authorization='Bearer '+current;
     let response;
     try{
       response=await fetchImpl(endpoint+path,{method:'GET',headers,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(9000)])});
@@ -158,6 +176,10 @@ export function gitlabConnector({repos,token='',publicViewer='',fetchImpl=global
     id:'gitlab',projects,
     async read(){
       const signal=AbortSignal.timeout(45000);
+      if(renew){
+        const fresh=await renew().catch(()=>'');
+        if(typeof fresh==='string'&&fresh&&fresh.length<=4096&&!/\s/.test(fresh))current=fresh;
+      }
       const viewer=token?(await get('/user',signal)).data?.username:publicViewer;
       if(!principal(viewer))throw new GitlabSourceError('auth','Não consegui identificar a pessoa revisora no GitLab.');
       const warnings=[],prs=[];
