@@ -62,3 +62,12 @@ test('public lists do not guess draft nor reviewer visibility, and errors do not
   const bad=bitbucketConnector({repos:['workspace/project'],publicViewer:me,fetchImpl:async()=>json({error:{message:'not for logs'}},429)});
   await assert.rejects(bad.read(),e=>e.kind==='rate'&&!e.message.includes('not for logs'));
 });
+
+test('Bitbucket falls back to the twg token variables, after any DiffRound token',async()=>{
+  const twg={TWG_BBC_TOKEN:'twg-fictional-token',TWG_USER:'owner@example.org'};
+  assert.deepEqual(await bitbucketCredential({env:twg}),{token:'twg-fictional-token',email:'owner@example.org',publicViewer:''});
+  const both={...twg,DIFFROUND_BITBUCKET_TOKEN:'diffround-token',DIFFROUND_BITBUCKET_EMAIL:'me@example.org'};
+  assert.equal((await bitbucketCredential({env:both})).token,'diffround-token');
+  await assert.rejects(bitbucketCredential({env:{TWG_BBC_TOKEN:'twg-fictional-token'}}),e=>e.kind==='auth'&&/TWG_USER/.test(e.message));
+  await assert.rejects(bitbucketCredential({env:{}}),e=>e.kind==='auth'&&/TWG_BBC_TOKEN/.test(e.message));
+});

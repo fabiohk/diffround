@@ -42,7 +42,7 @@ export function connectorGroup(connectors){
 const credentialHelp={
   github:'Cole um token do GitHub aqui, ou rode gh auth login no terminal.',
   gitlab:'Cole um token do GitLab com a permissão read_api aqui, ou rode glab auth login no terminal.',
-  bitbucket:'Cole um token de API da Atlassian e o e-mail da conta aqui.'
+  bitbucket:'Cole um token de API da Atlassian e o e-mail da conta aqui, ou defina TWG_BBC_TOKEN e TWG_USER, como no twg.'
 };
 // Says whether each provider has a credential on this machine. Never returns the credential itself.
 export async function credentialStatus({env=process.env,credentials=Object.fromEntries(providerFlags.map(id=>[id,registry[id][0]]))}={}){

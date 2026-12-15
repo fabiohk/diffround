@@ -292,7 +292,7 @@ function uiLoginLine(c){
   if(cred.source==='saved')return '<div class="login-line ok"><p><b>Conectado como '+uiEsc(cred.login||'sua conta')+'.</b> Token salvo só neste computador.</p>'+
     '<div class="sheet-actions">'+change('Trocar token')+'<button type="button" class="quiet" data-action="forget-token" data-provider="'+id+'">Esquecer token</button></div></div>';
   if(cred.source==='terminal')return '<p class="login-line ok">Usando o token do terminal (variável de ambiente).</p>';
-  if(cred.source==='cli')return '<div class="login-line ok"><p>Usando seu login do '+(c.id==='gitlab'?'glab (GitLab CLI)':'GitHub CLI')+'.</p><div class="sheet-actions">'+change('Usar um token')+'</div></div>';
+  if(cred.source==='cli')return '<div class="login-line ok"><p>'+(c.id==='bitbucket'?'Usando o token do twg (TWG_BBC_TOKEN e TWG_USER).':'Usando seu login do '+(c.id==='gitlab'?'glab (GitLab CLI)':'GitHub CLI')+'.')+'</p><div class="sheet-actions">'+change('Usar um token')+'</div></div>';
   if(c.id==='github'&&uiSetup?.githubDevice)return '<p class="login-line">Entre com sua conta do GitHub ou cole um token de leitura.</p>';
   if(c.id==='gitlab')return '<p class="login-line">Rode <code>glab auth login</code> no terminal e reabra esta tela, ou cole um token de leitura. O token é testado com o GitLab antes de ser salvo.</p>';
   return '<p class="login-line">Cole um token de leitura para entrar. Ele é testado com o '+uiEsc(uiProvider(c.id))+' antes de ser salvo.</p>';
