@@ -66,7 +66,7 @@ const discoverers={
   },
   async gitlab({fetchImpl,signal,env,credential=gitlabCredential}){
     const {token}=await credential({env});
-    const headers={Accept:'application/json','PRIVATE-TOKEN':token};
+    const headers={Accept:'application/json',Authorization:'Bearer '+token};
     const api='https://gitlab.com/api/v4';
     const me=(await getJson(fetchImpl,api+'/user',headers,'gitlab',signal))?.username;
     if(typeof me!=='string'||!/^[a-z0-9_][a-z0-9_.-]{0,254}$/i.test(me))throw new DiscoverError('auth','Não consegui identificar sua conta no GitLab.');
@@ -121,7 +121,7 @@ const listers={
   },
   async gitlab({fetchImpl,signal,env,credential=gitlabCredential,pages}){
     const {token}=await credential({env});
-    const headers={Accept:'application/json','PRIVATE-TOKEN':token};
+    const headers={Accept:'application/json',Authorization:'Bearer '+token};
     const out=[];
     for(let page=1;page<=pages;page++){
       const data=await getJson(fetchImpl,'https://gitlab.com/api/v4/projects?'+new URLSearchParams({membership:'true',archived:'false',

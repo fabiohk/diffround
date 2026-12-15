@@ -187,6 +187,12 @@ O token fica só neste computador, em `credentials.json` no perfil local
 mesmo pelo terminal. Um token no terminal (variável de ambiente) sempre tem
 prioridade sobre o salvo, e a CLI usa os tokens salvos pelo dashboard.
 
+Sem token, o DiffRound usa o login das CLIs oficiais: `gh auth login` no GitHub
+e [`glab auth login`](https://docs.gitlab.com/cli/auth/login/) no GitLab. Com o
+glab, tanto o login pelo navegador (OAuth) quanto um token pessoal servem; o
+DiffRound pede o token ao glab a cada leitura, então um login OAuth renovado
+pelo glab continua valendo com o dashboard aberto.
+
 #### Entrar com GitHub
 
 O botão usa o [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
@@ -214,8 +220,11 @@ gh auth login --hostname github.com
 diffround discover github          # onde você tem PRs abertos ou pedidos de revisão
 diffround connect github dono/repo
 
-# GitLab e Bitbucket: carregue as credenciais no ambiente local primeiro.
+# GitLab: aproveite o login local do glab.
+glab auth login --hostname gitlab.com
 diffround connect gitlab grupo/projeto
+
+# Bitbucket: carregue as credenciais no ambiente local primeiro.
 diffround connect bitbucket workspace/repo
 
 diffround connections --check
@@ -256,7 +265,7 @@ ou passe `--input arquivo.json` a um comando de fila da CLI.
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |
 | GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Pedido de revisão, reviews (comentário, aprovação, pedido de mudanças) com o commit revisado, e commits novos desde a sua revisão quando a cadeia de commits prova. Nos seus PRs, também CI e conflito com a base. |
-| GitLab.com | `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge, que só acrescenta bloqueios (conflito, pedido de mudanças). |
+| GitLab.com | `glab auth login` ou `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge, que só acrescenta bloqueios (conflito, pedido de mudanças). |
 | Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | O mesmo que no GitHub, pela atividade do PR: comentários, aprovações e pedidos de mudanças, ligados ao push daquele momento. Nos seus PRs, os builds do commit atual. O Bitbucket não tem como pedir revisão de novo, então só commits novos trazem o PR de volta. |
 
 Para um teste público de GitLab, use seu login em `--viewer`; para
@@ -293,6 +302,9 @@ como a Netlify.
 
 - **"Não encontrei login do GitHub"**: cole um token em **Conexões**, rode
   `gh auth login --hostname github.com` ou defina `DIFFROUND_GITHUB_TOKEN` no
+  terminal.
+- **"Não encontrei login do GitLab"**: cole um token em **Conexões**, rode
+  `glab auth login --hostname gitlab.com` ou defina `DIFFROUND_GITLAB_TOKEN` no
   terminal.
 - **"O GitHub não aceitou a credencial"**: o token expirou ou foi revogado.
   Use **Trocar token** em **Conexões**.

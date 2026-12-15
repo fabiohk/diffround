@@ -58,7 +58,7 @@ globalThis.fetch=async (input,options)=>{
    if(u.pathname==='/repos/org/repo/pulls')return ok([{number:7,state:'open',title:'Review requested',draft:false,
       base:{repo:{full_name:'org/repo'},ref:'main'},head:{sha:'a'.repeat(40)},user:{login:'author'},requested_reviewers:[{login:'viewer'}]}]);
  }
- if(u.host==='gitlab.com'&&options.headers['PRIVATE-TOKEN']==='fake-gl'){
+ if(u.host==='gitlab.com'&&options.headers.Authorization==='Bearer fake-gl'){
    if(u.pathname==='/api/v4/user')return ok({username:'viewer'});
    if(u.pathname.endsWith('/merge_requests'))return ok([]);
  }
