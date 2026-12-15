@@ -1,7 +1,9 @@
 # DiffRound
 
 Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem as mesmas
-origens e compartilham a fila local. Escolha o que revisar, acompanhe o que voltou e prepare o contexto
+origens e compartilham a fila local. O DiffRound mostra de quem é a vez em cada
+PR, a sua ou a do autor, do mesmo jeito no GitHub, no GitLab e no Bitbucket.
+Escolha o que revisar, acompanhe o que voltou e prepare o contexto
 para um agente sem publicar comentários nem alterar o servidor Git.
 
 ## Comece em 2 minutos
@@ -35,7 +37,31 @@ esse arquivo funciona em qualquer versão do npm.
 
 ## Veja funcionando
 
-As imagens usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
+### Uma rodada de verdade, com duas contas
+
+[▶ Vídeo: uma rodada completa no GitLab](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round.webm)
+(2 min 41 s, webm, 34 MB; está na [release demo-gitlab-2026-12-15](https://github.com/fabiohk/diffround/releases/tag/demo-gitlab-2026-12-15),
+fora do histórico do git).
+
+Duas contas reais num projeto de teste, cada uma com um agente e o próprio
+dashboard. À esquerda o autor (Claude Code), à direita o revisor (Codex),
+embaixo o log da rodada. Cada agente só age quando o `diffround watch` diz que
+é a vez dele:
+
+1. O autor abre o MR e o DiffRound põe o revisor em **Agora**.
+2. O revisor pede mudanças; em 1 ou 2 segundos a vez volta para o autor
+   ("pediu mudanças no commit atual").
+3. O autor envia os ajustes e pede revisão de novo; o MR volta para o revisor.
+4. O revisor aprova, o autor vê "Aprovado. Confira o CI antes do merge." e faz
+   o merge.
+
+A mesma rodada passou no GitHub (PR com pedido de mudanças, ajuste, aprovação e
+merge). O roteiro que monta as rodadas fica no repositório
+[diffround-lab](https://github.com/fabiohk/diffround-lab/tree/lab-runner).
+
+### Demo embutida
+
+As imagens abaixo usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
 
 **O dashboard**: abrir um PR que voltou, pegar o próximo, ver o que está com o
 autor e montar o contexto pro agente.
