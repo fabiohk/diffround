@@ -28,9 +28,6 @@ embaixo o log da rodada. Cada agente só age quando o `diffround watch` diz que
 4. O revisor aprova, o autor vê "Aprovado. Confira o CI antes do merge." e faz
    o merge.
 
-O roteiro que monta as rodadas fica no repositório
-[diffround-lab](https://github.com/fabiohk/diffround-lab/tree/lab-runner).
-
 ## Demo embutida
 
 As imagens abaixo usam só os dados fictícios da demo embutida: nenhum token, conta ou PR real.
