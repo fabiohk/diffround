@@ -1,4 +1,4 @@
-//! Private local queue flags, compatible with queue-marks.mjs.
+//! Private local queue flags, compatible with the existing SHA-256 mark filenames.
 use crate::providers::directory;
 use anyhow::{Result, bail, ensure};
 use diffround_core::Snapshot;
