@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 mod changes;
+mod device;
 mod discovery;
 const IDS: [&str; 3] = ["github", "gitlab", "bitbucket"];
 fn text(v: &V) -> &str {
@@ -325,6 +326,13 @@ pub fn settings(action: &str, body: &V) -> Result<V> {
         action == "read" || IDS.contains(&id),
         "Escolha github, gitlab ou bitbucket."
     );
+    if action.starts_with("device-") {
+        ensure!(id == "github");
+        return device::run(action);
+    }
+    if id == "github" && matches!(action, "login" | "logout") {
+        device::run("device-cancel")?;
+    }
     let mut connections = load("connections.json")?;
     let mut auth = load("credentials.json")?;
     match action {
@@ -387,7 +395,7 @@ pub fn settings(action: &str, body: &V) -> Result<V> {
             || cli_token(id).is_some_and(|s| !s.is_empty());
         providers.push(json!({"id":id,"repositories":repositories,"credential":{"found":found,"login":text(&auth[id]["login"])}}));
     }
-    Ok(json!({"providers":providers}))
+    Ok(json!({"providers":providers,"githubDevice":device::client_id().is_some()}))
 }
 pub fn configure(args: &Args) -> Result<()> {
     let action = args.command.as_str();
