@@ -25,7 +25,11 @@ const cases = [
 const edge = { viewer: data.viewer, prs: cases.map((changes, i) => ({
   ...base, reviewers: [], head: 'a', ...changes, number: i + 1
 })) };
-const inputs = [data, edge];
+// Same timestamps force the project, number and provider tie breakers.
+const tied = { viewer: data.viewer, prs: [
+  'org/api', 'org/API', 'org/a-pi', 'org/a_pi', 'org/a.pi', 'org/Api', 'org/api'
+].map((repo, i) => ({ ...base, repo, instance: i ? 'github@a.example' : 'gitlab@b.example' })) };
+const inputs = [data, edge, tied];
 if (process.argv[2]) inputs.push(normalizeSnapshot(JSON.parse(readFileSync(process.argv[2]))));
 const contracts = inputs.flatMap(input => [
   {}, { query: ' ATLAS ' }, { query: '#84' }, { lane: 'again' },

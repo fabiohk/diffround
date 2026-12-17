@@ -24,7 +24,7 @@ fn matches_node_queue() {
         String::from_utf8_lossy(&out.stderr)
     );
     let cases: Vec<Case> = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(cases.len(), if public.is_some() { 21 } else { 14 });
+    assert_eq!(cases.len(), if public.is_some() { 28 } else { 21 });
     for (i, case) in cases.iter().enumerate() {
         let actual: Vec<_> = queue(&case.input, &case.filters)
             .unwrap()

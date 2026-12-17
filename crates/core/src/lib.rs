@@ -147,6 +147,27 @@ impl Change {
     }
 }
 
+// Normalized project and instance IDs use ASCII. Node's default collation
+// compares punctuation before digits, then letters, resolving case last.
+fn identifier_key(value: &str) -> (Vec<u8>, Vec<bool>) {
+    let primary = value
+        .bytes()
+        .map(|b| match b {
+            b'_' => 0,
+            b'-' => 1,
+            b':' => 2,
+            b'.' => 3,
+            b'@' => 4,
+            b'/' => 5,
+            _ => b.to_ascii_lowercase(),
+        })
+        .collect();
+    (
+        primary,
+        value.bytes().map(|b| b.is_ascii_uppercase()).collect(),
+    )
+}
+
 pub fn queue<'a>(data: &'a Snapshot, f: &Filters) -> Result<Vec<Row<'a>>, &'static str> {
     if data.viewer.trim().is_empty() {
         return Err("A pessoa revisora precisa ser definida.");
@@ -175,9 +196,9 @@ pub fn queue<'a>(data: &'a Snapshot, f: &Filters) -> Result<Vec<Row<'a>>, &'stat
         let p = row.change;
         (
             p.ready_since(),
-            p.repo.to_lowercase(),
+            identifier_key(&p.repo),
             p.number,
-            p.instance.to_lowercase(),
+            identifier_key(&p.instance),
         )
     });
     Ok(rows)
