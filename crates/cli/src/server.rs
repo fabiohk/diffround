@@ -15,6 +15,7 @@ struct Session {
     imported: bool,
     local: Value,
     history: Value,
+    prompts: Value,
 }
 impl Session {
     fn live(&self) -> bool {
@@ -44,6 +45,34 @@ impl Session {
                 .map_err(anyhow::Error::msg)
         }
     }
+    fn preferences(&self) -> Result<Value> {
+        if self.live() {
+            agents::read_prompts()
+        } else {
+            Ok(self.prompts.clone())
+        }
+    }
+    fn export(&self) -> Result<Value> {
+        let data = self
+            .data
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Sem dados."))?;
+        let mut viewers = json!({});
+        let mut prs = vec![];
+        for change in &data.prs {
+            viewers[&change.instance] = json!(change.viewer);
+            let mut entry = json!(change);
+            let obj = entry.as_object_mut().unwrap();
+            for k in ["instance", "viewer", "repo"] {
+                obj.remove(k);
+            }
+            entry["capabilities"] = json!({"reviews":change.reviews_complete,"commitAncestry":!change.linear_commits.is_empty()});
+            prs.push(entry);
+        }
+        Ok(
+            json!({"schemaVersion":1,"viewer":data.viewer,"viewers":viewers,"asOf":data.as_of,"prs":prs}),
+        )
+    }
     fn payload(&mut self) -> Result<Value> {
         let rows = self.items()?;
         let mode = if self.imported || self.args.input.is_some() {
@@ -64,7 +93,7 @@ impl Session {
                 marks::simulate(&mut self.history, &rows, None)
             }
         };
-        Ok(json!({"rows":rows,"mode":mode,"prompts":agents::read_prompts()?,"trophies":trophies}))
+        Ok(json!({"rows":rows,"mode":mode,"prompts":self.preferences()?,"trophies":trophies}))
     }
     fn api(&mut self, path: &str, body: Value) -> Result<Value> {
         let key = body["key"].as_str().unwrap_or_default();
@@ -77,22 +106,66 @@ impl Session {
                 self.local = json!({});
                 self.history = Value::Null;
             }
-            "prompts" => return agents::write_prompts(body),
-            "mark" | "launch" => {
+            "export" => return self.export(),
+            "simulate" => {
+                ensure!(self.args.demo && !self.imported, "Fora da demonstração.");
+                let mut raw: Value = serde_json::from_str(include_str!("../demo.json"))?;
+                raw["asOf"] = json!("2026-12-08T16:00:00Z");
+                for p in raw["prs"].as_array_mut().unwrap() {
+                    if p["identity"]["project"] == "atlas/infra" && p["number"] == 16 {
+                        p["head"] = json!("b");
+                        p["linearCommits"] = json!(["a", "b"]);
+                        p["ci"] = json!("passed");
+                    }
+                }
+                self.data = Some(normalize(&raw).map_err(anyhow::Error::msg)?);
+            }
+            "prompts" => {
+                if self.live() {
+                    return agents::write_prompts(body);
+                }
+                self.prompts = agents::validate(body)?;
+                return Ok(self.prompts.clone());
+            }
+            "mark" | "launch" | "context" | "terminal" => {
                 let items = self.items()?;
                 let row = items
                     .iter()
                     .find(|p| p["key"] == key)
                     .ok_or_else(|| anyhow::anyhow!("Mudança ausente."))?;
-                if path == "launch" {
-                    let prompt = agents::brief(row, body["explain"] == true)?;
-                    return agents::launch(
+                if path == "context" {
+                    return Ok(agents::context(
+                        self.data.as_ref().unwrap(),
+                        row,
+                        if self.imported {
+                            "local-json"
+                        } else {
+                            self.args.source()
+                        },
+                    ));
+                }
+                if matches!(path, "launch" | "terminal") {
+                    let prompt =
+                        agents::with_prompts(row, body["explain"] == true, &self.preferences()?)?;
+                    let launch = agents::launch(
                         body["target"].as_str().unwrap_or_default(),
                         &prompt,
                         body["folder"].as_str().unwrap_or_default(),
                         row["repo"].as_str().unwrap(),
                         row["identity"]["provider"].as_str().unwrap(),
-                    );
+                    )?;
+                    if path == "terminal" {
+                        ensure!(
+                            self.live() && body["head"] == row["head"],
+                            "Confirme a revisão atual."
+                        );
+                        super::terminal::open(
+                            body["target"].as_str().unwrap_or_default(),
+                            body["folder"].as_str().unwrap_or_default(),
+                            &prompt,
+                        )?;
+                    }
+                    return Ok(launch);
                 }
                 let action = body["action"].as_str().unwrap_or_default();
                 let (kind, set) = match action {
@@ -121,7 +194,7 @@ impl Session {
             _ => {
                 if let Some(action) = path.strip_prefix("connections/") {
                     ensure!(
-                        self.args.connected()
+                        self.live()
                             && self.args.github.is_empty()
                             && self.args.gitlab.is_empty()
                             && self.args.bitbucket.is_empty(),
@@ -238,6 +311,7 @@ pub fn run(args: Args) -> Result<()> {
         data: None,
         local: json!({}),
         history: Value::Null,
+        prompts: json!({"review":"","explain":""}),
         imported: false,
     };
     if let Err(e) = session.refresh() {

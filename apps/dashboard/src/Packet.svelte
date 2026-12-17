@@ -2,9 +2,17 @@
   import {agentTargets,agentLaunch,agentFolder} from '../../../agents.mjs';
   import {agentBrief} from '../../../workspace.mjs';
   import {type Row,type Prompts,native,request,preference,save} from './dashboard';
-  let {row,prompts}:{row:Row;prompts:Prompts}=$props();
+  let {row,prompts,connected}:{row:Row;prompts:Prompts;connected:boolean}=$props();
   let target=$state(preference('target','codex'));
   let folder=$state('');
+  $effect(()=>{folder=preference('folder-'+row.repo,'');});
+  async function openTerminal(){
+    try{
+      await request('terminal',{target,folder,key:row.key,head:row.head,explain:intent==='explain'});
+      save('folder-'+row.repo,folder);
+      status='Terminal solicitado.';
+    }catch{status='Não foi possível abrir o terminal. Use Copiar comando.';}
+  }
   let intent=$state<'review'|'explain'>('review');
   let status=$state('');
   let prompt=$derived(agentBrief(row,intent,prompts[intent]));
@@ -12,6 +20,12 @@
   async function copy(value:string){
     try{await navigator.clipboard.writeText(value);status='Copiado.';}
     catch{status='Selecione o texto e copie manualmente.';}
+  }
+  async function copyContext(){
+    try{
+      const context=await request('context',{key:row.key});
+      await copy(JSON.stringify(context,null,2));
+    }catch{status='Não foi possível copiar o contexto.';}
   }
   let remote=$state<typeof local>();
   let launch=$derived(remote??local);
@@ -38,6 +52,10 @@
 <textarea readonly aria-label="Instrução" value={prompt}></textarea>
 <div class="sheet-actions">
   <button class="primary" onclick={()=>copy(prompt)}>Copiar instrução</button>
+  {#if native}<button class="quiet" onclick={copyContext}>Copiar JSON</button>{/if}
+  {#if connected && (target==='codex'||target==='opencode')}
+    <button class="quiet" disabled={!folder||!agentFolder(folder)} onclick={openTerminal}>Abrir no terminal</button>
+  {/if}
   {#if launch.link}<a href={launch.link}>Abrir {launch.name}</a>
   {:else if launch.app}<a href={launch.app}>Abrir {launch.name}</a>{/if}
 </div>

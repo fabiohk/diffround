@@ -13,6 +13,8 @@ mod mcp;
 mod providers;
 #[cfg(feature = "dashboard")]
 mod server;
+#[cfg(feature = "dashboard")]
+mod terminal;
 mod watch;
 
 /// DiffRound · Sua fila de revisão
@@ -106,6 +108,10 @@ fn load(a: &Args) -> Result<Snapshot> {
         serde_json::from_str(include_str!("../demo.json"))?
     } else if let Some(path) = &a.input {
         let mut bytes = Vec::new();
+        ensure!(
+            std::fs::metadata(path)?.is_file(),
+            "Informe um arquivo de snapshot."
+        );
         std::fs::File::open(path)?
             .take(MAX_BYTES + 1)
             .read_to_end(&mut bytes)?;
@@ -117,6 +123,11 @@ fn load(a: &Args) -> Result<Snapshot> {
     } else {
         providers::read(a)?
     };
+    if let Some(warnings) = raw["sync"]["warnings"].as_array() {
+        for warning in warnings.iter().filter_map(Value::as_str) {
+            eprintln!("{warning}");
+        }
+    }
     normalize(&raw).map_err(anyhow::Error::msg)
 }
 fn rows(a: &Args, snapshot: &Snapshot) -> Result<Vec<Value>> {

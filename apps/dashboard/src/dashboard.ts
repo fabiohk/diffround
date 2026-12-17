@@ -1,5 +1,5 @@
 import { workspaceRows, inboxSection, inboxGroup } from '../../../workspace.mjs';
-import { demoSnapshot } from '../../../sources.mjs';
+import { normalizeSnapshot, demoRaw } from '../../../sources.mjs';
 import { demo } from '../../../demo.mjs';
 
 export type Action = 'take' | 'return' | 'hide' | 'restore';
@@ -26,7 +26,24 @@ export async function request<T=Payload>(path:string, body?:unknown):Promise<T> 
   return response.json();
 }
 type Marks = Record<string,{taken?:boolean; hidden?:boolean}>;
-export const initial = demoSnapshot(demo);
+export function demoSource(round:boolean){
+  const raw=demoRaw(demo);
+  if(round){
+    raw.asOf='2026-12-08T16:00:00Z';
+    raw.prs=raw.prs.map((p:Row)=>p.repo==='atlas/infra'&&p.number===16
+      ? {...p,head:'b',linearCommits:['a','b'],ci:'passed'}:p);
+  }
+  return raw;
+}
+export const initial=normalizeSnapshot(demoSource(false));
+export function demoState():{round:boolean;marks:Marks}{
+  try{
+    const state=JSON.parse(preference('inbox-v2','{}'));
+    if(state?.v===3 && typeof state.local==='object' && state.local)
+      return {round:state.round===1,marks:state.local};
+  }catch { /* Start fresh if saved data is unreadable. */ }
+  return {round:false,marks:{}};
+}
 export function offlineRows(data:typeof initial, marks:Marks):Row[] {
   return workspaceRows(data,{local:marks}).map((row:Row)=>{
     const section=inboxSection(row);
@@ -34,10 +51,10 @@ export function offlineRows(data:typeof initial, marks:Marks):Row[] {
   });
 }
 export function preference(key:string, fallback:string){
-  try { return localStorage.getItem('diffround-'+key) ?? fallback; } catch {return fallback;}
+  try { return localStorage.getItem(key==='theme'?'diffround.theme.v1':'diffround-'+key) ?? fallback; } catch {return fallback;}
 }
 export function save(key:string,value:string){
-  try {localStorage.setItem('diffround-'+key,value);} catch { /* storage disabled */ }
+  try {localStorage.setItem(key==='theme'?'diffround.theme.v1':'diffround-'+key,value);} catch { /* storage disabled */ }
 }
 export interface Prompts {review:string;explain:string}
 export interface Trophy {name:string;description:string;value:number;goal:number;unlocked:boolean}

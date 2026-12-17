@@ -4,7 +4,7 @@
   import {normalizeSnapshot, MAX_SNAPSHOT_BYTES} from '../../../sources.mjs';
   import {trophyRecord,trophyView,trophyEmpty} from '../../../trophies.mjs';
   import {uiGroups,uiViews,uiMarks} from './views';
-  import {native,request,initial,offlineRows,preference,save,type Payload,type Row,type Action,type Prompts,type Trophy} from './dashboard';
+  import {native,request,demoSource,demoState,offlineRows,preference,save,type Payload,type Row,type Action,type Prompts,type Trophy} from './dashboard';
   import Inspector from './Inspector.svelte';
   import Packet from './Packet.svelte';
 
@@ -20,11 +20,35 @@
   let query=$state(''),selected=$state(''),repo=$state(''),origin=$state(''),sort=$state('priority');
   let filters=$state(false),busy=$state(false);
   let mode=$state(native?'Carregando…':'Demo com dados fictícios'),error=$state('');
+  let autoRefresh=$state(preference('auto-refresh','on')==='on');
   let theme=$state(preference('theme','system'));
   let prompts=$state<Prompts>({review:'',explain:''});
   let draft=$state<Prompts>({review:'',explain:''});
-  let data=initial;
-  let marks:Parameters<typeof offlineRows>[1]={};
+  const saved=demoState();
+  let round=$state(!native&&saved.round);
+  let demo=$state(!native);
+  let source=demoSource(saved.round);
+  let data=normalizeSnapshot(source);
+  let marks=saved.marks;
+
+  function saveDemo(){
+    if(demo)save('inbox-v2',JSON.stringify({v:3,round:Number(round),local:marks}));
+  }
+  function seed(advanced:boolean){
+    demo=true;round=advanced;
+    if(!advanced){marks={};history=trophyEmpty();trophies=trophyView(history);}
+    source=demoSource(round);data=normalizeSnapshot(source);
+    all=offlineRows(data,marks);saveDemo();dialog.close();
+    view='now';query=selected=repo=origin='';sort='priority';
+    mode='Demo com dados fictícios';
+  }
+  async function download(){
+    const snapshot=native?await request('export',{}):source;
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
+    link.download='snapshot.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
   let history=trophyEmpty();
   let trophies=$state.raw<Trophy[]>(trophyView(history));
   let all=$state.raw<Row[]>(native?[]:offlineRows(data,marks));
@@ -59,7 +83,15 @@
     try{await action();}catch{error='Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';}
     finally{busy=false;}
   }
-  onMount(()=>{if(native)void run(async()=>update(await request('rows')));});
+  onMount(()=>{
+    if(!native)return;
+    void run(async()=>update(await request('rows')));
+    const timer=setInterval(()=>{
+      if(autoRefresh&&!document.hidden&&!dialog.open&&mode==='Conectores · Só leitura')
+        void run(async()=>update(await request('refresh',{})));
+    },120000);
+    return ()=>clearInterval(timer);
+  });
   function show(id:Sheet){
     sheet=id;
     if(id==='prompts')draft={...prompts};
@@ -74,12 +106,14 @@
     if(!row)return;
     dialog.close();
     void run(async()=>{
-      if(native)update(await request('mark',{key:row.key,action}));
+      if(native){
+        update(await request('mark',{key:row.key,action}));
+      }
       else{
         const local=marks[row.key]??={};
         if(action==='take'||action==='return') local.taken=action==='take';
         else local.hidden=action==='hide';
-        all=offlineRows(data,marks);
+        all=offlineRows(data,marks);saveDemo();
         const record=trophyRecord(history,{rows:all as never[],took:action==='take'?row as never:null});
         history=record.state;
         trophies=trophyView(history);
@@ -96,7 +130,7 @@
       const raw=JSON.parse(await file.text());
       if(native)update(await request('import',raw));
       else{
-        data=normalizeSnapshot(raw);marks={};all=offlineRows(data,marks);
+        data=normalizeSnapshot(raw);source=raw;demo=false;marks={};all=offlineRows(data,marks);
         mode='Snapshot local';history=trophyEmpty();trophies=trophyView(history);
       }
       view='now';query=selected=repo=origin='';sort='priority';
@@ -139,8 +173,12 @@
       <label class="theme-picker"><span>Tema</span>
         <select bind:value={theme}><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select>
       </label>
-      {#if native}
+      {#if native && mode==='Demo com dados fictícios'}
+        <button id="refresh" class="quiet" disabled={busy||round} onclick={()=>run(async()=>{update(await request('simulate',{}));round=true;})}>{@render icon('refresh')} Simular novo commit</button>
+      {:else if native}
         <button id="refresh" class="quiet" disabled={busy} onclick={()=>run(async()=>update(await request('refresh',{})))}>{@render icon('refresh')} Atualizar</button>
+      {:else if demo}
+        <button id="refresh" class="quiet" disabled={round} onclick={()=>seed(true)}>{@render icon('refresh')} Simular novo commit</button>
       {/if}
     </header>
     {#if error}<p role="alert">{error}</p>{/if}
@@ -213,10 +251,19 @@
     {#if sheet==='details' && current}
       <Inspector row={current} {mark} packet={()=>show('packet')}/>
     {:else if sheet==='packet' && current}
-      <Packet row={current} {prompts}/>
+      <Packet row={current} {prompts} connected={mode==='Conectores · Só leitura'}/>
     {:else if sheet==='source'}
       <p>{mode} · {all.length} mudanças</p>
+      {#if native && mode==='Conectores · Só leitura'}
+        <label><input type="checkbox" bind:checked={autoRefresh} onchange={e=>save('auto-refresh',e.currentTarget.checked?'on':'off')}> Atualizar a cada 2 minutos</label>
+      {/if}
       <button class="primary" data-action="import" onclick={()=>input.click()}>Abrir snapshot</button>
+      <button class="secondary" disabled={busy||mode==='Sem conexões'} onclick={()=>run(download)}>Exportar snapshot</button>
+      {#if native && mode==='Demo com dados fictícios'}
+        <button class="quiet" onclick={()=>run(async()=>{update(await request('refresh',{}));round=false;dialog.close();})}>Restaurar demonstração</button>
+      {:else if !native}
+        <button class="quiet" onclick={()=>seed(false)}>Restaurar demonstração</button>
+      {/if}
       <p>Use um snapshot v1 em JSON de até 5 MiB.</p>
     {:else if sheet==='trophies'}
       {#each trophies as t}
@@ -230,7 +277,7 @@
       })}>Salvar</button>
       {#if error}<p role="alert">{error}</p>{/if}
     {:else if sheet==='connections'}
-      <Connections/>
+      <Connections simulate={mode==='Demo com dados fictícios'||mode==='Snapshot local'}/>
     {/if}
   </div>
 </dialog>
@@ -238,9 +285,11 @@
   .entry-title,.sheet {overflow-wrap:anywhere}
   [role="alert"],[role="status"] {padding:1rem}
   @media(max-width:860px){
+    #refresh {font-size:.75rem;padding-inline:4px}
     .rail-bottom .rail-text {display:none}
     .rail-bottom .icon {display:inline-flex}
     .rail-bottom .rail-link {padding:4px}
     .inspector {display:none}
   }
+  @media(max-width:480px){ .statusline {display:none} }
 </style>
