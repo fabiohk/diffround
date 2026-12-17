@@ -3,41 +3,74 @@
 Issues e pull requests são bem-vindos. Para mudanças grandes, abra uma issue
 antes para combinar o caminho.
 
-## Rodar localmente
+## Compilar a versão nativa
 
-Precisa do Node 22 ou mais novo. O projeto não tem dependências em runtime,
-então não há `npm install` para começar.
+Use Rust estável com Cargo e rustfmt. No Linux, instale também um compilador
+C, pkg-config e os cabeçalhos do OpenSSL. Por exemplo, em Ubuntu use
+`sudo apt install build-essential pkg-config libssl-dev`.
+
+Para compilar só a CLI, rode estes comandos na raiz do repositório.
 
 ```sh
-git clone https://github.com/fabiohk/diffround.git
-cd diffround
-npm test                       # a suíte inteira
-node cli.mjs serve --demo      # dashboard com dados fictícios, sem conta
-node cli.mjs inbox now         # a CLI direto do checkout
+cargo build --locked --release -p diffround --no-default-features
+./target/release/diffround inbox now --demo
 ```
 
-Para testar com suas contas, use `node cli.mjs start` e conecte em
-**Conexões** (veja [docs/conexoes.md](docs/conexoes.md)). A arquitetura está
-em [ARCHITECTURE.md](ARCHITECTURE.md).
+Para incluir o dashboard, use Node.js 24 e pnpm 10 (a versão exata está em
+`apps/dashboard/package.json`). Gere os arquivos da interface antes de
+compilar o executável. Repita os dois passos quando mudar a interface.
+
+```sh
+cd apps/dashboard
+pnpm install --frozen-lockfile
+pnpm build
+cd ../..
+cargo build --locked --release -p diffround
+./target/release/diffround serve --demo
+```
+
+Os dois comandos de build gravam no mesmo arquivo. No Windows, o nome do
+executável é `diffround.exe`. O servidor local só inicia quando solicitado.
+
+## Testes
+
+A suíte de compatibilidade usa Node.js e Chromium. Aponte `CHROMIUM` para
+o executável do navegador caso ele esteja fora de `/usr/bin/chromium`.
+
+```sh
+cargo fmt --all --check
+cargo test --locked --workspace --no-default-features
+cd apps/dashboard
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+cd ../..
+cargo test --locked --workspace
+npm test
+```
+
+A implementação de referência continua disponível com `node cli.mjs serve --demo`.
+Use dados fictícios para comparar as filas, sem conectar contas pessoais.
 
 ## Antes de abrir o PR
 
-- **`npm test`** passa.
+- Confira a suíte de testes acima.
 - **`npm run build`** depois de mudar `app.js`, `template.html`, `style.css`,
   `feed.css`, `theme.js` ou o que entra no dashboard. O `demo.html` gerado vai
   no commit.
 - **`npm run demo:cli`** depois de mudar a saída da CLI. As imagens em
   `docs/demo/cli-*.svg` vão no commit.
 - **Sem dependências novas em runtime.** Ferramentas de desenvolvimento, como
-  o Playwright, ficam só no CI.
-- **Só dados fictícios** em testes, demos e imagens: nada de tokens, contas ou
+  o Playwright, ficam fora do executável.
+- **Só dados fictícios** em testes de CI, demos e imagens. Evite tokens, contas ou
   repositórios reais.
 
 ## O que o CI confere
 
-- **CI**: a suíte no Node 22 e 24, se o `demo.html` e as imagens da CLI estão
+- **CI** verifica as duas variantes Rust e a interface Svelte. Também testa a
+  implementação de referência no Node 22 e 24, se o `demo.html` e as imagens da CLI estão
   em dia, e se a instalação global a partir do `npm pack` funciona.
-- **Demos**: refaz as imagens do dashboard (`docs/demo/dashboard*`) com
+- **Demos** refaz as imagens do dashboard (`docs/demo/dashboard*`) com
   Playwright e ffmpeg e, na `main`, faz o commit delas sozinho. Também roda
   `scripts/layout-check.mjs`, que abre cada tela e janela de 1440px a 360px e
   falha se algo sair da caixa. Não precisa gerar essas imagens à mão.
@@ -46,7 +79,16 @@ Para rodar esses dois scripts localmente, instale o Playwright fora do projeto
 (`npm install --no-save playwright` e `npx playwright install chromium`) e use
 `npm run demo:dashboard` ou `node scripts/layout-check.mjs`.
 
+## Pacotes nativos
+
+O workflow **Native packages** roda manualmente ou ao enviar uma tag
+`v*`. Ele compila as duas variantes em Linux, macOS e Windows, verifica a
+fila da demo e guarda os arquivos `.tar.gz` e os hashes SHA-256 nos artefatos
+do GitHub Actions. A publicação de uma release é separada.
+
 ## Commits
+
+Assine cada commit com `git commit -S` e confira com `git verify-commit HEAD`.
 
 Mensagens curtas em inglês, no imperativo, no formato
 [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`,

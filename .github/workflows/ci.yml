@@ -53,7 +53,7 @@ jobs:
           "$RUNNER_TEMP/global/bin/diffround" --help >/dev/null
           test -f "$RUNNER_TEMP/global/lib/node_modules/diffround/demo.html"
 
-  core:
+  native:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -62,5 +62,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: cargo fmt --check
-      - run: cargo test --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/dashboard/package.json
+      - run: cargo fmt --all --check
+      - name: Test CLI without dashboard assets
+        run: cargo test --locked --workspace --no-default-features
+      - name: Check and build the dashboard against the reference UI
+        working-directory: apps/dashboard
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          export CHROMIUM="$(command -v google-chrome)"
+          pnpm test
+      - run: cargo test --locked --workspace

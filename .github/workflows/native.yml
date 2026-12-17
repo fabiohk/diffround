@@ -1,0 +1,68 @@
+name: Native packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        edition: [standard, cli-only]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: matrix.edition == 'standard'
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        if: matrix.edition == 'standard'
+        with:
+          package_json_file: apps/dashboard/package.json
+      - name: Build frontend assets
+        if: matrix.edition == 'standard'
+        working-directory: apps/dashboard
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Compile standard binary
+        if: matrix.edition == 'standard'
+        run: cargo build --locked --release -p diffround
+      - name: Compile CLI without dashboard assets
+        if: matrix.edition == 'cli-only'
+        run: cargo build --locked --release -p diffround --no-default-features
+      - name: Smoke test and archive the executable
+        id: archive
+        run: |
+          target=$(rustc -vV | awk '/^host:/ {print $2}')
+          name="diffround-$target-${{ matrix.edition }}"
+          exe=diffround
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=diffround.exe; fi
+          mkdir "$name"
+          cp "target/release/$exe" LICENSE "$name/"
+          "$name/$exe" --help
+          "$name/$exe" inbox now --demo > inbox.txt
+          grep -F 'atlas/api#83' inbox.txt
+          tar -czf "$name.tar.gz" "$name"
+          openssl dgst -sha256 -r "$name.tar.gz" > "$name.tar.gz.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: |
+            ${{ steps.archive.outputs.name }}.tar.gz
+            ${{ steps.archive.outputs.name }}.tar.gz.sha256
+          if-no-files-found: error
