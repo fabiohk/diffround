@@ -425,25 +425,27 @@ mod tests {
         );
     }
     #[test]
-    fn commands_and_deep_links_match_node() {
-        let output=std::process::Command::new("node").args(["--input-type=module","-e",
- r#"import {agentTargets,agentLaunch} from '../../agents.mjs';
- console.log(JSON.stringify(Object.keys(agentTargets).map(t=>agentLaunch(t,{prompt:"não 'x' + \n",provider:'github',repo:'atlas/web'}))))"#]).output().unwrap();
-        assert!(output.status.success());
-        let results: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(results.len(), 4);
-        for result in results {
-            assert_eq!(
-                launch(
-                    result["target"].as_str().unwrap(),
-                    "não 'x' + \n",
-                    "",
-                    "atlas/web",
-                    "github"
-                )
-                .unwrap(),
-                result
-            );
-        }
+    fn deep_links_encode_untrusted_text_and_respect_limits() {
+        let make = |agent, prompt| launch(agent, prompt, "", "atlas/web", "github").unwrap();
+        assert_eq!(
+            make("claude-code", "não +")["link"],
+            "claude-cli://open?repo=atlas%2Fweb&q=n%C3%A3o%20%2B"
+        );
+        assert_eq!(
+            make("claude-desktop", "não +")["link"],
+            "claude://code/new?q=n%C3%A3o%20%2B"
+        );
+        assert_eq!(
+            make("opencode", "oi")["command"],
+            "opencode --agent plan --prompt 'oi'"
+        );
+        let long = make("claude-code", &"x".repeat(5001));
+        assert!(long["link"].is_null());
+        assert!(
+            long["command"]
+                .as_str()
+                .unwrap()
+                .starts_with("claude --permission-mode plan ")
+        );
     }
 }

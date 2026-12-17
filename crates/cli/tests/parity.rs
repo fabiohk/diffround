@@ -1,119 +1,91 @@
-// These tests only use the embedded demo or an explicitly provided local capture.
-// Each CLI gets a fresh profile, independent of the developer's account.
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
-fn compare(args: &[&str], input: Option<&Path>) {
-    let home = tempfile::tempdir().unwrap();
-    for json in [false, true] {
-        let run = |native: bool| {
-            let mut cmd = if native {
-                Command::new(env!("CARGO_BIN_EXE_diffround"))
-            } else {
-                let mut node = Command::new("node");
-                node.arg("../../cli.mjs");
-                node
-            };
-            cmd.args(args).env(
-                "DIFFROUND_CONFIG_DIR",
-                home.path().join(if native { "rust" } else { "node" }),
-            );
-            if let Some(file) = input {
-                cmd.arg("--input").arg(file);
-            } else {
-                cmd.arg("--demo");
-            }
-            if json {
-                cmd.arg("--json");
-            }
-            let out = cmd.output().unwrap();
-            assert!(
-                out.status.success(),
-                "{cmd:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            if json || args[0] == "context" {
-                serde_json::from_slice::<Value>(&out.stdout).unwrap()
-            } else {
-                Value::String(String::from_utf8(out.stdout).unwrap())
-            }
-        };
-        let expected = run(false);
-        let actual = run(true);
-        assert_eq!(
-            actual, expected,
-            "{args:?}, json={json}, snapshot={input:?}"
-        );
+fn invoke(args: &[&str], profile: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_diffround"))
+        .args(args)
+        .env("DIFFROUND_CONFIG_DIR", profile)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+// Expected output from the original CLI. For list views compare ordering
+// independently from text formatting using the provider identities.
+#[test]
+fn demo_contracts() {
+    let profile = tempfile::tempdir().unwrap();
+    let cases: Vec<Value> = serde_json::from_str(include_str!("contracts.json")).unwrap();
+    assert_eq!(cases.len(), 24);
+    for case in cases {
+        let mut args: Vec<&str> = case["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        args.push("--demo");
+        if !case["text"].is_null() {
+            assert_eq!(invoke(&args, profile.path()), case["text"], "{args:?}");
+        }
+        args.push("--json");
+        let actual: Value = serde_json::from_str(&invoke(&args, profile.path())).unwrap();
+        if let Some(rows) = actual.as_array() {
+            let keys: Vec<_> = rows
+                .iter()
+                .map(|p| {
+                    let id = &p["identity"];
+                    format!(
+                        "{}#{}",
+                        id["project"].as_str().unwrap(),
+                        id["id"].as_str().unwrap()
+                    )
+                })
+                .collect();
+            assert_eq!(json!(keys), case["summary"], "{args:?}");
+        } else {
+            assert_eq!(actual, case["summary"], "{args:?}");
+        }
     }
 }
 
-fn views(file: Option<&Path>) {
-    for command in [
-        "list", "next", "review", "active", "approved", "mine", "releases", "metrics",
-    ] {
-        compare(&[command], file);
-    }
-    for section in ["now", "watch", "archive", "next"] {
-        compare(&["inbox", section], file);
-    }
-}
-fn agents(target: &str, file: Option<&Path>) {
-    for command in ["context", "brief", "explain", "open"] {
-        compare(&[command, target], file);
-    }
-    compare(
+#[test]
+fn agent_launches() {
+    let profile = tempfile::tempdir().unwrap();
+    let args = ["open", "next", "--demo", "--json"];
+    let result: Value = serde_json::from_str(&invoke(&args, profile.path())).unwrap();
+    assert_eq!(result["agents"].as_array().unwrap().len(), 4);
+    let output = invoke(
         &[
             "open",
-            target,
+            "next",
+            "--demo",
             "--agent",
             "codex",
             "--dir",
             "/tmp/Alice's project",
             "--explain",
         ],
-        file,
+        profile.path(),
+    );
+    assert!(
+        output
+            .contains("codex -C '/tmp/Alice'\"'\"'s project' -s read-only -a on-request 'Explique")
     );
 }
 
 #[test]
-fn demo_views() {
-    views(None)
-}
-
-#[test]
-fn demo_filters() {
-    for args in [
-        ["list", "--lane", "again"],
-        ["list", "--lane", "other"],
-        ["list", "--stack", "TypeScript"],
-        ["list", "--repo", "atlas/api"],
-        ["list", "--origin", "gitlab@gitlab.example.invalid"],
-        ["next", "--query", "#84"],
-        ["review", "--query", "no such title"],
-    ] {
-        compare(&args, None);
-    }
-    compare(&["inbox", "now", "--query", "ATLAS/api"], None);
-}
-
-#[test]
-fn demo_agents() {
-    agents("next", None);
-    compare(&["context", "atlas/api#90"], None);
-    compare(
-        &["brief", "github@github.example.invalid/atlas/api#84"],
-        None,
-    );
-}
-
-#[test]
-fn captured_public_repository() {
-    let Some(path) = std::env::var_os("DIFFROUND_PUBLIC_SNAPSHOT") else {
-        eprintln!("Set DIFFROUND_PUBLIC_SNAPSHOT to exercise captured provider data.");
-        return;
-    };
-    let input = Some(Path::new(&path));
-    let raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+fn snapshot_context() {
+    let profile = tempfile::tempdir().unwrap();
+    let file = std::env::var_os("DIFFROUND_PUBLIC_SNAPSHOT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "demo.json".into());
+    let raw: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     let id = &raw["prs"][0]["identity"];
     let field = |name: &str| id[name].as_str().unwrap();
     let target = format!(
@@ -123,41 +95,33 @@ fn captured_public_repository() {
         field("project"),
         field("id")
     );
-    views(input);
-    compare(&["list", "--repo", field("project")], input);
-    agents(&target, input);
+    let context: Value = serde_json::from_str(&invoke(
+        &["context", &target, "--input", file.to_str().unwrap()],
+        profile.path(),
+    ))
+    .unwrap();
+    assert_eq!(context["source"], "local-json");
+    assert_eq!(context["pullRequest"]["title"], raw["prs"][0]["title"]);
+    assert_eq!(context["policy"]["allowRemoteWrites"], false);
 }
 
 #[test]
-fn prompt_profile_is_shared_across_versions() {
+fn prompt_profile_round_trip() {
     let profile = tempfile::tempdir().unwrap();
     let file = profile.path().join("guidance");
     std::fs::write(&file, "Use exemplos.\n").unwrap();
-    for native in [true, false] {
-        let invoke = |rust: bool, action: &str| {
-            let mut cmd = if rust {
-                Command::new(env!("CARGO_BIN_EXE_diffround"))
-            } else {
-                let mut node = Command::new("node");
-                node.arg("../../cli.mjs");
-                node
-            };
-            cmd.env("DIFFROUND_CONFIG_DIR", profile.path())
-                .args(["prompt", action, "review"]);
-            if action == "set" {
-                cmd.arg("--file").arg(&file);
-            }
-            let out = cmd.output().unwrap();
-            assert!(
-                out.status.success(),
-                "{cmd:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-            String::from_utf8(out.stdout).unwrap()
-        };
-        invoke(native, "set");
-        assert_eq!(invoke(!native, "show").trim(), "Use exemplos.");
-        invoke(!native, "reset");
-        assert!(invoke(native, "show").trim().is_empty());
-    }
+    invoke(
+        &["prompt", "set", "review", "--file", file.to_str().unwrap()],
+        profile.path(),
+    );
+    assert_eq!(
+        invoke(&["prompt", "show", "review"], profile.path()).trim(),
+        "Use exemplos."
+    );
+    invoke(&["prompt", "reset", "review"], profile.path());
+    assert!(
+        invoke(&["prompt", "show", "review"], profile.path())
+            .trim()
+            .is_empty()
+    );
 }
