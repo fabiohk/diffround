@@ -28,19 +28,16 @@ Para experimentar sem conta, com dados fictícios: `diffround serve --demo`.
 
 ## Veja funcionando
 
-Uma rodada completa com duas contas reais, cada uma com um agente (Claude Code e Codex)
-que só age quando o `diffround watch` diz que é a vez dele:
-
-- [▶ GitHub](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-rapido.mp4)
-  (41 s, mp4, 1,7 MB; [webm](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-rapido.webm),
-  [versão em tempo real, 2 min 26 s](https://github.com/fabiohk/diffround/releases/download/demo-github-2026-12-15/diffround-github-round-v2.webm))
-- [▶ GitLab](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-rapido.mp4)
-  (45 s, mp4, 2,2 MB; [webm](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-rapido.webm),
-  [versão em tempo real, 2 min 49 s](https://github.com/fabiohk/diffround/releases/download/demo-gitlab-2026-12-15/diffround-gitlab-round-v3.webm))
+Para experimentar com dados fictícios, rode `diffround serve --demo`.
+No dashboard, escolha uma mudança e abra o contexto para o agente.
 
 ![Dashboard: da fila ao contexto pro agente](docs/demo/dashboard.gif)
 
-Mais imagens do dashboard e da CLI em [docs/demos.md](docs/demos.md).
+No terminal, rode `diffround inbox now --demo` para ver o que pede sua atenção.
+
+![Fila de revisão no terminal](docs/demo/cli-inbox.svg)
+
+[Mais telas e gravações de dezembro de 2026 com GitHub e GitLab](docs/demos.md).
 
 ## Uso rápido
 
