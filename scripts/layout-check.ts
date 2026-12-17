@@ -22,7 +22,7 @@ function measure() {
     return r.width > 2 && r.height > 2 && style.visibility !== 'hidden' && style.display !== 'none' && !el.closest('[hidden]');
   };
   const page = document.documentElement;
-  if (page.scrollWidth > innerWidth + 1) found.push(`a página rola para o lado: ${page.scrollWidth}px em ${innerWidth}px`);
+  if (page.scrollWidth > innerWidth + 1) found.push(`horizontal overflow: ${page.scrollWidth}px at ${innerWidth}px`);
   const boxes = document.querySelectorAll('button, a, select, .nav-item, .rail-link, .entry, .sheet, .inspector, .queue, .worktop, .rail, .group, .chip');
   for (const box of boxes) {
     if (!shown(box)) continue;
@@ -35,27 +35,27 @@ function measure() {
     }
   }
   for (const text of document.querySelectorAll('.nav-item .label, .rail-link .rail-text')) {
-    if (shown(text) && text.scrollWidth > text.clientWidth + 1) soft.push(`"${label(text)}" aparece cortado com reticências`);
+    if (shown(text) && text.scrollWidth > text.clientWidth + 1) soft.push(`"${label(text)}" truncated with ellipsis`);
   }
   return { found, soft };
 }
 
 const { browser, url, close: stopDashboard } = await dashboard();
 try {
-  for (const width of widths) {
+  for (const locale of ['en-US', 'pt-BR']) for (const width of widths) {
     const schemes: ('light' | 'dark')[] = width === 1280 || width === 390 ? ['light', 'dark'] : ['light'];
     for (const scheme of schemes) {
       const phone = width <= 430;
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 860 }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone,
-        colorScheme: scheme, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo',
+        colorScheme: scheme, locale, timezoneId: 'America/Sao_Paulo',
       });
       const page = await context.newPage();
       await page.goto(url);
       await page.waitForSelector('#feed [data-key]');
       const check = async (state: string) => {
         await page.waitForTimeout(250);
-        const tag = `${width}-${scheme}-${state}`;
+        const tag = `${locale}-${width}-${scheme}-${state}`;
         await page.screenshot({ path: join(shots, tag + '.png'), fullPage: true });
         const { found, soft } = await page.evaluate(measure);
         for (const f of found) problems.push(`${tag}: ${f}`);
@@ -93,10 +93,10 @@ try {
   await stopDashboard();
 }
 
-for (const w of warnings) console.log('aviso: ' + w);
+for (const w of warnings) console.log('warning: ' + w);
 if (problems.length) {
   console.error(problems.join('\n'));
-  console.error(`\n${problems.length} problema(s) de layout. Fotos em layout-shots/.`);
+  console.error(`\n${problems.length} layout issue(s). Screenshots in layout-shots/.`);
   process.exit(1);
 }
-console.log(`Layout ok em ${widths.length} larguras. Fotos em layout-shots/.`);
+console.log(`Both languages passed at ${widths.length} widths. Screenshots in layout-shots/.`);

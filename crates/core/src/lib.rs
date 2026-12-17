@@ -1,4 +1,5 @@
 //! Review decisions for normalized DiffRound snapshots.
+pub mod i18n;
 use chrono::DateTime;
 use serde::Deserialize;
 

@@ -1,5 +1,6 @@
 use anyhow::{Result, bail, ensure};
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
+use diffround_core::i18n::{self, tr};
 use diffround_core::{
     Filters, Snapshot,
     snapshot::{MAX_BYTES, normalize},
@@ -17,13 +18,16 @@ mod server;
 mod terminal;
 mod watch;
 
-/// DiffRound · Sua fila de revisão
+/// DiffRound · Your review queue
 #[derive(Parser, Debug, Clone, Default)]
 #[command(
     version,
-    after_help = "Comandos: list, next, inbox, active, approved, review, releases, mine, metrics, context, brief, explain, open, prompt, watch, trophies, mcp, connect, connections, discover, disconnect, logout, serve, start"
+    after_help = "Commands: list, next, inbox, active, approved, review, releases, mine, metrics, context, brief, explain, open, prompt, watch, trophies, mcp, connect, connections, discover, disconnect, logout, serve, start"
 )]
 struct Args {
+    /// Display language (overrides DIFFROUND_LANG and system settings)
+    #[arg(long, value_parser=["en","pt-BR"])]
+    lang: Option<String>,
     #[arg(default_value = "list")]
     command: String,
     params: Vec<String>,
@@ -125,7 +129,14 @@ fn load(a: &Args) -> Result<Snapshot> {
     };
     if let Some(warnings) = raw["sync"]["warnings"].as_array() {
         for warning in warnings.iter().filter_map(Value::as_str) {
-            eprintln!("{warning}");
+            eprintln!(
+                "{}",
+                if a.input.is_some() {
+                    warning.to_owned()
+                } else {
+                    tr(warning)
+                }
+            );
         }
     }
     normalize(&raw).map_err(anyhow::Error::msg)
@@ -208,8 +219,45 @@ fn run(mut a: Args) -> Result<()> {
     }
 }
 fn main() {
-    if let Err(e) = run(Args::parse()) {
-        eprintln!("{e}");
+    // Clap renders help before returning parsed arguments.
+    let mut command = Args::command().disable_help_flag(true).arg(
+        clap::Arg::new("help")
+            .long("help")
+            .short('h')
+            .action(clap::ArgAction::SetTrue)
+            .help("Print help"),
+    );
+    let matches = command.clone().get_matches();
+    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    i18n::init(args.lang.as_deref());
+    if matches.get_flag("help") {
+        if i18n::language() == "pt-BR" {
+            command = command
+                .about("DiffRound · Sua fila de revisão")
+                .mut_arg("lang", |a| {
+                    a.help("Idioma (substitui DIFFROUND_LANG e as configurações do sistema)")
+                })
+                .mut_arg("help", |a| a.help("Mostrar ajuda"));
+            println!(
+                "{}",
+                command
+                    .render_help()
+                    .to_string()
+                    .replace("Commands:", "Comandos:")
+                    .replace("Usage:", "Uso:")
+                    .replace("Options:", "Opções:")
+                    .replace("Arguments:", "Argumentos:")
+                    .replace("Print version", "Mostrar versão")
+                    .replace("possible values:", "valores possíveis:")
+                    .replace("default:", "padrão:")
+            );
+        } else {
+            println!("{}", command.render_help());
+        }
+        return;
+    }
+    if let Err(e) = run(args) {
+        eprintln!("{}", tr(&e.to_string()));
         std::process::exit(1)
     }
 }

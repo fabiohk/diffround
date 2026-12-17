@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderValue, Method, StatusCode},
     response::{Html, IntoResponse, Response},
 };
+use diffround_core::i18n::{language, tr};
 use std::sync::{Arc, Mutex};
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
@@ -148,14 +149,20 @@ impl Session {
                     ));
                 }
                 if matches!(path, "launch" | "terminal") {
-                    let prompt =
-                        agents::with_prompts(row, body["explain"] == true, &self.preferences()?)?;
+                    let lang = body["lang"].as_str().unwrap_or_else(|| language());
+                    let prompt = agents::with_prompts(
+                        row,
+                        body["explain"] == true,
+                        &self.preferences()?,
+                        lang,
+                    )?;
                     let mut launch = agents::launch(
                         body["target"].as_str().unwrap_or_default(),
                         &prompt,
                         body["folder"].as_str().unwrap_or_default(),
                         row["repo"].as_str().unwrap(),
                         row["identity"]["provider"].as_str().unwrap(),
+                        lang,
                     )?;
                     if path == "terminal" {
                         ensure!(
@@ -288,7 +295,7 @@ async fn route(State(app): State<App>, req: Request) -> Response {
         Ok(Ok(result)) => Json(result).into_response(),
         _ => (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":"Não foi possível concluir a ação."})),
+            Json(json!({"error":tr("Não foi possível concluir a ação.")})),
         )
             .into_response(),
     }
@@ -326,7 +333,10 @@ pub fn run(args: Args) -> Result<()> {
         {
             return Err(e);
         }
-        eprintln!("Não foi possível sincronizar. Confira as conexões.")
+        eprintln!(
+            "{}",
+            tr("Não foi possível sincronizar. Confira as conexões.")
+        )
     }
     tokio::runtime::Runtime::new()?.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
@@ -340,7 +350,7 @@ pub fn run(args: Args) -> Result<()> {
             .fallback(route)
             .with_state(state)
             .layer(axum::middleware::map_response(headers));
-        println!("DiffRound · abra {url}");
+        println!("{} {url}", tr("DiffRound · abra"));
         if open {
             let _ = webbrowser::open(&url);
         }

@@ -14,7 +14,7 @@ const RESPONSE: usize = 256 * 1024;
 const UNAVAILABLE: &str = "Não foi possível ler a fonte de revisão local.";
 
 fn error(message: &str) -> V {
-    json!({"isError":true,"content":[{"type":"text","text":message}]})
+    json!({"isError":true,"content":[{"type":"text","text":diffround_core::i18n::tr(message)}]})
 }
 fn payload(data: V) -> V {
     json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})

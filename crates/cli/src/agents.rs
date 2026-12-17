@@ -1,7 +1,10 @@
 use crate::{Args, providers::directory};
 use anyhow::{Context, Result, ensure};
-use diffround_core::Snapshot;
 pub use diffround_core::agents::{launch, with_prompts};
+use diffround_core::{
+    Snapshot,
+    i18n::{language, tr},
+};
 use regex::Regex;
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -122,7 +125,7 @@ pub fn context(data: &Snapshot, r: &Value, source: &str) -> Value {
  "latestUserReview":latest,"release":r["release"],"commitsAfterReview":delta})
 }
 pub fn brief(r: &Value, explain: bool) -> Result<String> {
-    with_prompts(r, explain, &read_prompts()?)
+    with_prompts(r, explain, &read_prompts()?, language())
 }
 fn prompt(a: &Args) -> Result<()> {
     ensure!(a.params.len() == 2, "Informe ação e modo.");
@@ -147,12 +150,12 @@ fn prompt(a: &Args) -> Result<()> {
     p[mode] = json!(text.trim());
     write_prompts(p)?;
     println!(
-        "Orientações {} no perfil local.",
-        if text.trim().is_empty() {
-            "restauradas"
+        "{}",
+        tr(if text.trim().is_empty() {
+            "Orientações restauradas no perfil local."
         } else {
-            "salvas"
-        }
+            "Orientações salvas no perfil local."
+        })
     );
     Ok(())
 }
@@ -219,6 +222,7 @@ pub fn run(a: &Args, data: Option<&Snapshot>, rows: &[Value]) -> Result<()> {
                 folder,
                 r["repo"].as_str().unwrap_or(""),
                 r["identity"]["provider"].as_str().unwrap_or(""),
+                language(),
             )
         })
         .collect::<Result<Vec<_>>>()?;
@@ -231,18 +235,25 @@ pub fn run(a: &Args, data: Option<&Snapshot>, rows: &[Value]) -> Result<()> {
         println!(
             "{} · {}",
             r["key"].as_str().unwrap_or(""),
-            if explain { "entender" } else { "revisar" }
+            tr(if explain { "entender" } else { "revisar" })
         );
         for l in launches {
             println!("\n{}", l["name"].as_str().unwrap());
-            for (k, prefix) in [("link", "Link: "), ("command", "Comando: "), ("note", "")] {
+            for (k, prefix) in [("link", "Link"), ("command", "Comando"), ("note", "")] {
                 if let Some(s) = l[k].as_str().filter(|s| !s.is_empty()) {
-                    println!("  {prefix}{s}");
+                    if prefix.is_empty() {
+                        println!("  {s}");
+                    } else {
+                        println!("  {}: {s}", tr(prefix));
+                    }
                 }
             }
         }
         println!(
-            "\nNada foi executado. Os links só preenchem a instrução; os comandos abrem o agente em modo de leitura ou de plano."
+            "\n{}",
+            tr(
+                "Nada foi executado. Os links só preenchem a instrução; os comandos abrem o agente em modo de leitura ou de plano."
+            )
         );
     }
     Ok(())
@@ -263,9 +274,9 @@ mod tests {
     #[test]
     fn folder_and_quote_handling() {
         for dir in ["../outside", "/ok/../x", "/tmp/\nx", "//host/path"] {
-            assert!(launch("codex", "read", dir, "", "").is_err());
+            assert!(launch("codex", "read", dir, "", "", "en").is_err());
         }
-        let result = launch("codex", "don't", "/tmp/code", "", "").unwrap();
+        let result = launch("codex", "don't", "/tmp/code", "", "", "en").unwrap();
         assert_eq!(
             result["command"],
             "codex -C '/tmp/code' -s read-only -a on-request 'don'\"'\"'t'"
@@ -277,7 +288,7 @@ mod tests {
     }
     #[test]
     fn deep_links_encode_untrusted_text_and_respect_limits() {
-        let make = |agent, prompt| launch(agent, prompt, "", "atlas/web", "github").unwrap();
+        let make = |agent, prompt| launch(agent, prompt, "", "atlas/web", "github", "en").unwrap();
         assert_eq!(
             make("claude-code", "não +")["link"],
             "claude-cli://open?repo=atlas%2Fweb&q=n%C3%A3o%20%2B"

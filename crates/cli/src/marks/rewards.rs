@@ -2,6 +2,7 @@
 use super::{directory, private_read, private_write};
 use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
+use diffround_core::i18n::tr;
 use diffround_core::trophies::{self as rewards, clean, view};
 use serde_json::Value;
 use std::path::Path;
@@ -43,7 +44,13 @@ pub fn show(json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&result)?);
         return Ok(());
     }
-    println!("Troféus · {} de {}", result["unlocked"], result["total"]);
+    println!(
+        "{} · {} {} {}",
+        tr("Troféus"),
+        result["unlocked"],
+        tr("de"),
+        result["total"]
+    );
     for t in result["trophies"].as_array().unwrap() {
         let (icon, progress) = if let Some(at) = t["at"]
             .as_str()
@@ -52,22 +59,32 @@ pub fn show(json: bool) -> Result<()> {
             (
                 "★",
                 format!(
-                    "conquistado em {}",
-                    at.with_timezone(&Local).format("%d/%m/%Y")
+                    "{} {}",
+                    tr("conquistado em"),
+                    at.with_timezone(&Local).format(
+                        if diffround_core::i18n::language() == "pt-BR" {
+                            "%d/%m/%Y"
+                        } else {
+                            "%Y-%m-%d"
+                        }
+                    )
                 ),
             )
         } else if t["goal"] != 1 {
-            ("☆", format!("{} de {}", t["value"], t["goal"]))
+            ("☆", format!("{} {} {}", t["value"], tr("de"), t["goal"]))
         } else {
-            ("☆", "ainda não".into())
+            ("☆", tr("ainda não"))
         };
         println!(
             "\n{icon} {}  {progress}\n  {}",
-            t["name"].as_str().unwrap(),
-            t["description"].as_str().unwrap()
+            tr(t["name"].as_str().unwrap()),
+            tr(t["description"].as_str().unwrap())
         );
     }
-    println!("\nContados só neste computador, a partir da sua fila conectada.");
+    println!(
+        "\n{}",
+        tr("Contados só neste computador, a partir da sua fila conectada.")
+    );
     Ok(())
 }
 

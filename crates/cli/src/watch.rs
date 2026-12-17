@@ -1,5 +1,6 @@
 use crate::{Args, agents, load, rows};
 use anyhow::{Result, ensure};
+use diffround_core::i18n::tr;
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -104,9 +105,9 @@ pub fn run(args: &Args) -> Result<()> {
     );
     if !args.json {
         let baseline = if args.new {
-            ""
+            "Esperando a próxima rodada de revisão."
         } else {
-            ", começando pelo que já está em Agora"
+            "Esperando a próxima rodada de revisão, começando pelo que já está em Agora."
         };
         let period = if interval % 60 == 0 {
             format!("{} min", interval / 60)
@@ -114,7 +115,9 @@ pub fn run(args: &Args) -> Result<()> {
             format!("{interval} s")
         };
         eprintln!(
-            "Esperando a próxima rodada de revisão{baseline}. Confere a cada {period}. Ctrl+C para parar."
+            "{} {}",
+            tr(baseline),
+            tr(&format!("Confere a cada {period}. Ctrl+C para parar."))
         );
     }
     let poll = Poll {
@@ -125,24 +128,48 @@ pub fn run(args: &Args) -> Result<()> {
         reviews: args.reviews,
     };
     let now = || chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let found=poll.wait(args,|d|{thread::sleep(d);true},|e,n|eprintln!("Não consegui ler as origens agora ({n}ª vez seguida). Tento de novo em instantes. {e}"),|p,key|{
- if args.json{
- let mut msg=event(p,key,"brief")?;
- msg["event"]=json!("round");msg["at"]=json!(now());msg["head"]=p["head"].clone();
- println!("{msg}");
- }else{
- let label=match p["group"].as_str(){Some("mine")=>"Seu PR pede você",Some("returning")=>"Voltou pra você",_=>"Revisão nova pra você"};
- let id=p["key"].as_str().unwrap_or_default();
- let next=if p["group"]=="mine"{p["step"]["text"].as_str().unwrap_or_default().to_string()}else{format!("diffround open {id}")};
- println!("{label}  {id}  {}\n  {next}",p["title"].as_str().unwrap_or_default());
- }
- Ok(args.once)
- })?;
+    let found = poll.wait(
+        args,
+        |d| {
+            thread::sleep(d);
+            true
+        },
+        |e, n| {
+            let retry = tr(&format!(
+                "Não consegui ler as origens agora ({n}ª vez seguida). Tento de novo em instantes."
+            ));
+            eprintln!("{retry} {}", tr(&e.to_string()));
+        },
+        |p, key| {
+            if args.json {
+                let mut msg = event(p, key, "brief")?;
+                msg["event"] = json!("round");
+                msg["at"] = json!(now());
+                msg["head"] = p["head"].clone();
+                println!("{msg}");
+            } else {
+                let label = tr(match p["group"].as_str() {
+                    Some("mine") => "Seu PR pede você",
+                    Some("returning") => "Voltou pra você",
+                    _ => "Revisão nova pra você",
+                });
+                let id = p["key"].as_str().unwrap_or_default();
+                let next = if p["group"] == "mine" {
+                    tr(p["step"]["text"].as_str().unwrap_or_default())
+                } else {
+                    format!("diffround open {id}")
+                };
+                let title = crate::output::title(args, p["title"].as_str().unwrap_or_default());
+                println!("{label}  {id}  {title}\n  {next}");
+            }
+            Ok(args.once)
+        },
+    )?;
     if !found {
         if args.json {
             println!("{}", json!({"event":"timeout","at":now()}))
         } else {
-            println!("Nenhuma rodada nova no tempo pedido.")
+            println!("{}", tr("Nenhuma rodada nova no tempo pedido."))
         }
         std::process::exit(2)
     }

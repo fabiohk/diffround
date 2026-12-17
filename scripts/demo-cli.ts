@@ -7,10 +7,10 @@ import { join } from 'node:path';
 import { root, binary, profile } from './native-demo.ts';
 const out = join(root, 'docs', 'demo');
 const scenes = [
-  { file: 'cli-inbox.svg', title: 'O que pede você agora', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
-  { file: 'cli-agent.svg', title: 'A próxima rodada, pronta para um agente', commands: [['inbox', 'next'], ['explain', 'next']] },
-  { file: 'cli-open.svg', title: 'Esperar a próxima rodada e abrir no agente', commands: [['watch', '--once', '--reviews'], ['open', 'next', '--agent', 'codex', '--dir', '/home/voce/code/api']] },
-  { file: 'cli-releases.svg', title: 'Releases e métricas', commands: [['releases'], ['metrics']] },
+  { file: 'cli-inbox.svg', title: 'Ready for review', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
+  { file: 'cli-agent.svg', title: 'Hand off the next review to an agent', commands: [['inbox', 'next'], ['explain', 'next']] },
+  { file: 'cli-open.svg', title: 'Wait for the next review and open it in your agent', commands: [['watch', '--once', '--reviews'], ['open', 'next', '--agent', 'codex', '--dir', '/home/alex/code/api']] },
+  { file: 'cli-releases.svg', title: 'Releases and metrics', commands: [['releases'], ['metrics']] },
 ];
 
 const { env, cleanup } = profile();

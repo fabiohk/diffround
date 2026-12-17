@@ -1,9 +1,14 @@
 use super::*;
+use diffround_core::i18n::tr;
 use diffround_core::workspace;
 use diffround_core::workspace::checklist;
 use serde_json::Value as V;
 fn text(v: &V) -> &str {
     v.as_str().unwrap_or_default()
+}
+// Only bundled demo titles are translatable. Preserve titles from providers and snapshots.
+pub(crate) fn title(args: &Args, raw: &str) -> String {
+    if args.demo { tr(raw) } else { raw.to_owned() }
 }
 fn print_json(v: impl Into<V>) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(&v.into())?);
@@ -11,7 +16,7 @@ fn print_json(v: impl Into<V>) -> Result<()> {
 }
 fn lines(lines: Vec<String>, empty: &str) {
     if lines.is_empty() {
-        println!("{empty}")
+        println!("{}", tr(empty))
     } else {
         println!("{}", lines.join("\n"))
     }
@@ -57,9 +62,9 @@ pub fn list(a: &Args, data: &Snapshot) -> Result<()> {
                     "{} #{}  {}\n  {} · {}",
                     p.repo,
                     p.number,
-                    p.title,
-                    labels[priority(r.lane)],
-                    r.reason
+                    title(a, &p.title),
+                    tr(labels[priority(r.lane)]),
+                    tr(r.reason)
                 )
             })
             .collect(),
@@ -115,12 +120,12 @@ pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
         println!(
             "{} · {}",
             text(&p["key"]),
-            match section {
+            tr(match section {
                 "take" => "Em acompanhamento",
                 "return" => "Devolvida",
                 "hide" => "Ocultada",
                 _ => "Restaurada",
-            }
+            })
         );
         return Ok(());
     }
@@ -140,9 +145,9 @@ pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
             );
         }
         if let Some(p) = next {
-            println!("{}  {}", text(&p["key"]), text(&p["title"]))
+            println!("{}  {}", text(&p["key"]), title(a, text(&p["title"])))
         } else {
-            println!("Nada para revisar.")
+            println!("{}", tr("Nada para revisar."))
         }
         return Ok(());
     }
@@ -153,9 +158,9 @@ pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
     lines(
         selected
             .map(|p| {
-                let mut line = format!("{}  {}", text(&p["key"]), text(&p["title"]));
+                let mut line = format!("{}  {}", text(&p["key"]), title(a, text(&p["title"])));
                 if !p["step"].is_null() {
-                    line += &format!("\n  Seu PR · {}", text(&p["step"]["text"]))
+                    line += &format!("\n  {} · {}", tr("Seu PR"), tr(text(&p["step"]["text"])))
                 }
                 line
             })
@@ -164,6 +169,18 @@ pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
     );
     Ok(())
 }
+// Metrics keep DD/MM in JSON. Spell out the month in English to avoid ambiguity.
+fn metric_label(label: &str) -> String {
+    if diffround_core::i18n::language() == "en"
+        && let Some((day, month)) = label.split_once('/')
+        && let Ok(month) = month.parse::<u8>()
+        && let Ok(month) = chrono::Month::try_from(month)
+    {
+        return format!("{} {day}", month.name());
+    }
+    tr(label)
+}
+
 pub fn view(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
     if a.command == "metrics" {
         let m = workspace::metrics(data, items);
@@ -172,10 +189,12 @@ pub fn view(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
         }
         for r in std::iter::once(&m["recent"]).chain(m["weeks"].as_array().unwrap()) {
             println!(
-                "{} · {} abertos · {} revisados",
-                text(&r["label"]),
+                "{} · {} {} · {} {}",
+                metric_label(text(&r["label"])),
                 r["opened"],
-                r["reviewed"]
+                tr("abertos"),
+                r["reviewed"],
+                tr("revisados")
             )
         }
         return Ok(());
@@ -199,15 +218,20 @@ pub fn view(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
                 let mut line = format!(
                     "{}  {} · CI: {}",
                     text(&p["key"]),
-                    text(&p["title"]),
+                    title(a, text(&p["title"])),
                     text(&p["ci"])
                 );
                 let release = checklist(p);
                 if let Some(covered) = release["covered"].as_array() {
-                    line += &format!(" · {}/{} cobertas", covered.len(), release["total"])
+                    line += &format!(
+                        " · {}/{} {}",
+                        covered.len(),
+                        release["total"],
+                        tr("cobertas")
+                    )
                 }
                 if !p["step"].is_null() {
-                    line += &format!(" · {}", text(&p["step"]["text"]))
+                    line += &format!(" · {}", tr(text(&p["step"]["text"])))
                 }
                 line
             })

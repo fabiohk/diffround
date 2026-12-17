@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {label, display, language} from './i18n.svelte';
   import {engine} from './engine';
   import {type Row,type Prompts,native,request,preference,save} from './dashboard';
   const agentTargets={'claude-code':'Claude Code','claude-desktop':'Claude Desktop',codex:'Codex',opencode:'opencode'};
@@ -10,7 +11,7 @@
   $effect(()=>{folder=preference('folder-'+row.repo,'');});
   async function openTerminal(){
     try{
-      await request('terminal',{target,folder,key:row.key,head:row.head,explain:intent==='explain'});
+      await request('terminal',{lang:language.code,target,folder,key:row.key,head:row.head,explain:intent==='explain'});
       save('folder-'+row.repo,folder);
       status='Terminal solicitado.';
     }catch{status='Não foi possível abrir o terminal. Use Copiar comando.';}
@@ -31,12 +32,12 @@
   let failed=$state(false);
   $effect(()=>{
     const explain=intent==='explain';
-    const body={key:row.key,target,folder,explain};
+    const body={lang:language.code,key:row.key,target,folder,explain};
     launch=undefined;
     failed=false;
     status='';
     if(!native){
-      try{launch=engine<Launch>({op:'launch',row,target,folder,explain,prompts});}
+      try{launch=engine<Launch>({op:'launch',row,...body,prompts});}
       catch{failed=true;}
       return;
     }
@@ -50,27 +51,27 @@
     return ()=>{active=false;clearTimeout(timer);};
   });
 </script>
-<label>Objetivo <select bind:value={intent}><option value="review">Revisar</option><option value="explain">Explicar</option></select></label>
-<label>Agente <select bind:value={target} onchange={e=>save('target',e.currentTarget.value)}>
+<label>{label('Objetivo')} <select bind:value={intent}><option value="review">{label('Revisar')}</option><option value="explain">{label('Explicar')}</option></select></label>
+<label>{label('Agente')} <select bind:value={target} onchange={e=>save('target',e.currentTarget.value)}>
   {#each Object.entries(agentTargets) as [id,item]}<option value={id}>{item}</option>{/each}
 </select></label>
-<label>Pasta local <input id="agent-folder" bind:value={folder} placeholder="/home/voce/code/api"></label>
-{#if failed}<p role="alert">Não foi possível preparar a instrução. Confira o agente e o caminho absoluto da pasta.</p>
+<label>{label('Pasta local')} <input id="agent-folder" bind:value={folder} placeholder={label('/home/voce/code/api')}></label>
+{#if failed}<p role="alert">{label('Não foi possível preparar a instrução. Confira o agente e o caminho absoluto da pasta.')}</p>
 {:else if launch}
-<textarea readonly aria-label="Instrução" value={launch.prompt}></textarea>
+<textarea readonly aria-label={label('Instrução')} value={launch.prompt}></textarea>
 <div class="sheet-actions">
-  <button class="primary" onclick={()=>copy(launch?.prompt ?? "")}>Copiar instrução</button>
-  {#if native}<button class="quiet" onclick={copyContext}>Copiar JSON</button>{/if}
+  <button class="primary" onclick={()=>copy(launch?.prompt ?? "")}>{label('Copiar instrução')}</button>
+  {#if native}<button class="quiet" onclick={copyContext}>{label('Copiar JSON')}</button>{/if}
   {#if connected && (target==='codex'||target==='opencode')}
-    <button class="quiet" disabled={!folder} onclick={openTerminal}>Abrir no terminal</button>
+    <button class="quiet" disabled={!folder} onclick={openTerminal}>{label('Abrir no terminal')}</button>
   {/if}
-  {#if launch.link}<a href={launch.link}>Abrir {launch.name}</a>
-  {:else if launch.app}<a href={launch.app}>Abrir {launch.name}</a>{/if}
+  {#if launch.link}<a href={launch.link}>{label('Abrir')} {launch.name}</a>
+  {:else if launch.app}<a href={launch.app}>{label('Abrir')} {launch.name}</a>{/if}
 </div>
-{#if launch.note}<p>{launch.note}</p>{/if}
+{#if launch.note}<p>{display(launch.note)}</p>{/if}
 {#if launch.command}
   <pre>{launch.command}</pre>
-  <button class="quiet" onclick={()=>copy(launch?.command ?? '')}>Copiar comando</button>
+  <button class="quiet" onclick={()=>copy(launch?.command ?? '')}>{label('Copiar comando')}</button>
 {/if}
-{:else}<p>Preparando instrução…</p>{/if}
-<p role="status">{status}</p>
+{:else}<p>{label('Preparando instrução…')}</p>{/if}
+<p role="status">{display(status)}</p>

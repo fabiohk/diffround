@@ -7,6 +7,7 @@ on:
     paths:
       - 'crates/**'
       - 'apps/dashboard/**'
+      - 'locales/**'
       - 'scripts/*.ts'
       - Cargo.*
       - .github/workflows/demos.yml
@@ -14,6 +15,7 @@ on:
     paths:
       - 'crates/**'
       - 'apps/dashboard/**'
+      - 'locales/**'
       - 'scripts/*.ts'
       - Cargo.*
       - .github/workflows/demos.yml

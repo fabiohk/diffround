@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {label, display} from './i18n.svelte';
   import {onMount} from 'svelte';
   import {native,request} from './dashboard';
   let {simulate=false}:{simulate?:boolean}=$props();
@@ -77,46 +78,46 @@
   });
 </script>
 {#if !native || simulate}
-  <h3>GitHub · Simulação</h3>
-  <p>Repositórios fictícios</p>
+  <h3>{label('GitHub · Simulação')}</h3>
+  <p>{label('Repositórios fictícios')}</p>
   <ul><li>atlas/api</li><li>atlas/web</li></ul>
   {#if example}
-    <p>Código de exemplo <strong id="device-code">DEMO-1234</strong></p>
-    <button class="quiet" onclick={()=>example=false}>Cancelar</button>
+    <p>{label('Código de exemplo')} <strong id="device-code">DEMO-1234</strong></p>
+    <button class="quiet" onclick={()=>example=false}>{label('Cancelar')}</button>
   {:else}
-    <button class="primary" data-action="device-start" onclick={()=>example=true}>Simular entrada com GitHub</button>
+    <button class="primary" data-action="device-start" onclick={()=>example=true}>{label('Simular entrada com GitHub')}</button>
   {/if}
-  <p>A demonstração usa dados fictícios. Para conectar uma conta local, execute <code>diffround start</code>.</p>
+  <p>{label('A demonstração usa dados fictícios. Para conectar uma conta local, execute')} <code>diffround start</code>.</p>
 {:else}
   {#if device}
-    <p>Abra o GitHub e digite o código <strong id="device-code">{device.userCode}</strong>.</p>
-    <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Autorizar no GitHub</a>
-    <button class="quiet" onclick={cancel}>Cancelar autorização</button>
+    <p>{label('Abra o GitHub e digite o código')} <strong id="device-code">{device.userCode}</strong>.</p>
+    <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">{label('Autorizar no GitHub')}</a>
+    <button class="quiet" onclick={cancel}>{label('Cancelar autorização')}</button>
   {/if}
   <fieldset disabled={busy||!!device}>
-    <label>Provedor <select value={provider} onchange={e=>select(e.currentTarget.value)}>
+    <label>{label('Provedor')} <select value={provider} onchange={e=>select(e.currentTarget.value)}>
       <option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="bitbucket">Bitbucket</option>
     </select></label>
     {#if current?.credential?.found}
-      <p>Conta conectada · {current.credential.login ?? provider}</p>
-      <button class="quiet" onclick={()=>submit('logout')}>Sair da conta</button>
+      <p>{label('Conta conectada')} · {current.credential.login ?? provider}</p>
+      <button class="quiet" onclick={()=>submit('logout')}>{label('Sair da conta')}</button>
     {:else}
       {#if provider==='github' && available}
-        <button class="primary" data-action="device-start" onclick={start}>Entrar com GitHub</button>
+        <button class="primary" data-action="device-start" onclick={start}>{label('Entrar com GitHub')}</button>
       {/if}
-      {#if provider==='bitbucket'}<label>E-mail da Atlassian <input type="email" bind:value={email}></label>{/if}
-      <label>Token com acesso de leitura <input type="password" autocomplete="off" bind:value={token}></label>
-      <button class="secondary" disabled={!token.trim()} onclick={()=>submit('login')}>Testar e entrar</button>
+      {#if provider==='bitbucket'}<label>{label('E-mail da Atlassian')} <input type="email" bind:value={email}></label>{/if}
+      <label>{label('Token com acesso de leitura')} <input type="password" autocomplete="off" bind:value={token}></label>
+      <button class="secondary" disabled={!token.trim()} onclick={()=>submit('login')}>{label('Testar e entrar')}</button>
     {/if}
-    <button class="quiet" onclick={()=>submit('discover')}>Descobrir repositórios</button>
+    <button class="quiet" onclick={()=>submit('discover')}>{label('Descobrir repositórios')}</button>
     {#each found as item}
       <button class="quiet" onclick={()=>repositories=[...new Set([...repositories.split(/\s+/),item.repo])].filter(Boolean).join('\n')}>+ {item.repo}</button>
     {/each}
-    <label>Repositórios, um por linha<textarea bind:value={repositories} placeholder="grupo/projeto"></textarea></label>
-    <button class="primary" disabled={!repositories.trim()} onclick={()=>submit('connect')}>Salvar repositórios</button>
-    {#if current?.repositories?.length}<button class="quiet" onclick={()=>submit('disconnect')}>Desconectar repositórios</button>{/if}
+    <label>{label('Repositórios, um por linha')}<textarea bind:value={repositories} placeholder={label('grupo/projeto')}></textarea></label>
+    <button class="primary" disabled={!repositories.trim()} onclick={()=>submit('connect')}>{label('Salvar repositórios')}</button>
+    {#if current?.repositories?.length}<button class="quiet" onclick={()=>submit('disconnect')}>{label('Desconectar repositórios')}</button>{/if}
   </fieldset>
-  <p role="status">{busy?'Aguarde…':message}</p>
+  <p role="status">{display(busy?'Aguarde…':message)}</p>
 {/if}
 <style>
 fieldset,label {display:grid;gap:.6rem;min-width:0;border:0;padding:0}

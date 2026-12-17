@@ -520,6 +520,7 @@ pub fn settings(action: &str, body: &V) -> Result<V> {
     Ok(json!({"providers":providers,"githubDevice":device::client_id().is_some()}))
 }
 pub fn configure(args: &Args) -> Result<()> {
+    use diffround_core::i18n::tr;
     let action = args.command.as_str();
     if action == "connections" {
         ensure!(args.params.is_empty(), "Informe apenas connections.");
@@ -554,7 +555,8 @@ pub fn configure(args: &Args) -> Result<()> {
             item["status"] = json!(status);
             if !args.json {
                 println!(
-                    "{id}: {label}{}{}",
+                    "{id}: {}{}{}",
+                    tr(label),
                     if refs.is_empty() {
                         String::new()
                     } else {
@@ -562,7 +564,7 @@ pub fn configure(args: &Args) -> Result<()> {
                     },
                     item["error"]
                         .as_str()
-                        .map(|e| format!(" · {e}"))
+                        .map(|e| format!(" · {}", tr(e)))
                         .unwrap_or_default()
                 );
             }
@@ -588,18 +590,24 @@ pub fn configure(args: &Args) -> Result<()> {
         "discover" => {
             let found = items(&result["repositories"]);
             if found.is_empty() {
-                println!("{id}: nenhum PR aberto seu ou pedido de revisão encontrado.")
+                println!(
+                    "{id}: {}",
+                    tr("nenhum PR aberto seu ou pedido de revisão encontrado.")
+                )
             } else {
                 for row in found {
                     println!(
-                        "{}  {} PRs seus · {} pedidos de revisão",
+                        "{}  {} {} · {} {}",
                         text(&row["repo"]),
                         row["authored"],
-                        row["review"]
+                        tr("PRs seus"),
+                        row["review"],
+                        tr("pedidos de revisão")
                     )
                 }
                 println!(
-                    "\nPara acompanhar: diffround connect {id} {}",
+                    "\n{}: diffround connect {id} {}",
+                    tr("Para acompanhar"),
                     found
                         .iter()
                         .take(5)
@@ -610,14 +618,22 @@ pub fn configure(args: &Args) -> Result<()> {
             }
         }
         "logout" => println!(
-            "{id}: token salvo pelo dashboard apagado deste computador. Os repositórios continuam salvos."
+            "{id}: {}",
+            tr(
+                "token salvo pelo dashboard apagado deste computador. Os repositórios continuam salvos."
+            )
         ),
         "disconnect" => println!(
-            "{id}: removido deste perfil local. O token não foi alterado; para apagar um token salvo, use diffround logout {id}."
+            "{id}: {} diffround logout {id}.",
+            tr(
+                "removido deste perfil local. O token não foi alterado; para apagar um token salvo, use"
+            )
         ),
         _ => println!(
-            "{id}: leitura verificada em {}.\nAbra o painel com diffround serve ou veja a fila com diffround inbox.",
-            refs.join(", ")
+            "{id}: {} {}.\n{}",
+            tr("leitura verificada em"),
+            refs.join(", "),
+            tr("Abra o painel com diffround serve ou veja a fila com diffround inbox.")
         ),
     }
     Ok(())

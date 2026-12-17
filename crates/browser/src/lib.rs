@@ -25,13 +25,16 @@ pub fn evaluate(input: Value) -> Result<Value> {
         }
         Some("launch") => {
             let row = &input["row"];
-            let prompt = agents::with_prompts(row, input["explain"] == true, &input["prompts"])?;
+            let lang = input["lang"].as_str().unwrap_or("en");
+            let prompt =
+                agents::with_prompts(row, input["explain"] == true, &input["prompts"], lang)?;
             let mut result = agents::launch(
                 input["target"].as_str().unwrap_or_default(),
                 &prompt,
                 input["folder"].as_str().unwrap_or_default(),
                 row["repo"].as_str().unwrap_or_default(),
                 row["identity"]["provider"].as_str().unwrap_or_default(),
+                lang,
             )?;
             result["prompt"] = json!(prompt);
             Ok(result)

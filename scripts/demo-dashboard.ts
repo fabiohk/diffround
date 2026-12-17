@@ -13,7 +13,7 @@ mkdirSync(out, { recursive: true });
 const { browser, url, close: stopDashboard } = await dashboard();
 try {
   const open = async (options: import('../apps/dashboard/node_modules/playwright-core').BrowserContextOptions = {}) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', ...options });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'America/Sao_Paulo', ...options });
     const page = await context.newPage();
     await page.goto(url);
     await page.waitForSelector('#feed [data-key]');
@@ -61,7 +61,7 @@ try {
   {
     const { context, page } = await open();
     await page.locator('#connections').click();
-    await page.getByText('Repositórios fictícios').waitFor();
+    await page.getByText('Sample repositories').waitFor();
     await settle(page);
     await page.screenshot({ path: join(out, 'dashboard-connect.png') });
     await context.close();

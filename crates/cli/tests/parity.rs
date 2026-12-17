@@ -4,6 +4,7 @@ use std::{path::Path, process::Command};
 fn invoke(args: &[&str], profile: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_diffround"))
         .args(args)
+        .env("DIFFROUND_LANG", "pt-BR")
         .env("DIFFROUND_CONFIG_DIR", profile)
         .output()
         .unwrap();
