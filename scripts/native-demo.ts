@@ -23,16 +23,16 @@ export async function dashboard() {
   const { env, cleanup } = profile();
   const server = spawn(binary, ['serve', '--demo', '--port', '0'], { env, cwd: root });
   const exited = once(server, 'close').catch(() => {});
-  let browser;
+  let browser: import('../apps/dashboard/node_modules/playwright-core').Browser | undefined;
   const close = async () => {
     try { await browser?.close(); }
     finally { server.kill(); await exited; cleanup(); }
   };
   try {
-    const url = await new Promise((resolve, reject) => {
+    const url = await new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Dashboard startup timed out')), 15000);
       let output = '';
-      const read = chunk => {
+      const read = (chunk: Buffer) => {
         output += chunk;
         const address = output.match(/http:\/\/127\.0\.0\.1:\d+(?=\/|\s)/);
         if (address) { clearTimeout(timer); resolve(address[0]); }
@@ -43,7 +43,7 @@ export async function dashboard() {
       server.once('close', () => { clearTimeout(timer); reject(new Error(output || 'Dashboard exited')); });
     });
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
-    return { url, browser, close };
+    return { url, browser: browser!, close };
   } catch (error) {
     await close();
     throw error;

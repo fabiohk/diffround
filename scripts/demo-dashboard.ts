@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { dashboard, root } from './native-demo.mjs';
+import { dashboard, root } from './native-demo.ts';
 
 const out = join(root, 'docs', 'demo');
 const frames = mkdtempSync(join(tmpdir(), 'diffround-frames-'));
@@ -12,14 +12,14 @@ mkdirSync(out, { recursive: true });
 
 const { browser, url, close: stopDashboard } = await dashboard();
 try {
-  const open = async (options = {}) => {
+  const open = async (options: import('../apps/dashboard/node_modules/playwright-core').BrowserContextOptions = {}) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', ...options });
     const page = await context.newPage();
     await page.goto(url);
     await page.waitForSelector('#feed [data-key]');
     return { context, page };
   };
-  const settle = page => page.waitForTimeout(400);
+  const settle = (page: import('../apps/dashboard/node_modules/playwright-core').Page) => page.waitForTimeout(400);
 
   // A short walk through the main flow, one frame per step, for the GIF.
   {

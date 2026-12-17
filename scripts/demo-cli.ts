@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { root, binary, profile } from './native-demo.mjs';
+import { root, binary, profile } from './native-demo.ts';
 const out = join(root, 'docs', 'demo');
 const scenes = [
   { file: 'cli-inbox.svg', title: 'O que pede você agora', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
@@ -14,11 +14,11 @@ const scenes = [
 ];
 
 const { env, cleanup } = profile();
-const run = args => execFileSync(binary, args, { env, cwd: root, timeout: 15000, encoding: 'utf8' }).trimEnd();
+const run = (args: string[]) => execFileSync(binary, args, { env, cwd: root, timeout: 15000, encoding: 'utf8' }).trimEnd();
 
-const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string,string>)[c]);
 const MAX = 92;
-function wrap(line) {
+function wrap(line: string) {
   const parts = [];
   let rest = line;
   while ([...rest].length > MAX) {
@@ -32,7 +32,7 @@ function wrap(line) {
   return parts;
 }
 
-function svg(title, blocks) {
+function svg(title: string, blocks: { args: string[], text: string }[]) {
   const lines = [];
   for (const [i, { args, text }] of blocks.entries()) {
     if (i) lines.push({ kind: 'out', text: '' });

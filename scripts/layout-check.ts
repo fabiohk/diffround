@@ -3,21 +3,21 @@
 // Needs Playwright with Chromium; the "Demos" workflow installs it. Not a runtime dependency.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { dashboard, root } from './native-demo.mjs';
+import { dashboard, root } from './native-demo.ts';
 
 const shots = join(root, 'layout-shots');
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
 
 const widths = [1440, 1280, 1060, 1024, 900, 860, 768, 560, 430, 390, 360];
-const problems = [], warnings = [];
+const problems: string[] = [], warnings: string[] = [];
 
 // Runs in the page: every visible child must stay inside its button, link or panel.
 function measure() {
   const found = [], soft = [];
-  const name = el => el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
-  const label = el => (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
-  const shown = el => {
+  const name = (el: Element) => el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+  const label = (el: Element) => (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const shown = (el: Element) => {
     const r = el.getBoundingClientRect(), style = getComputedStyle(el);
     return r.width > 2 && r.height > 2 && style.visibility !== 'hidden' && style.display !== 'none' && !el.closest('[hidden]');
   };
@@ -43,7 +43,8 @@ function measure() {
 const { browser, url, close: stopDashboard } = await dashboard();
 try {
   for (const width of widths) {
-    for (const scheme of width === 1280 || width === 390 ? ['light', 'dark'] : ['light']) {
+    const schemes: ('light' | 'dark')[] = width === 1280 || width === 390 ? ['light', 'dark'] : ['light'];
+    for (const scheme of schemes) {
       const phone = width <= 430;
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 860 }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone,
@@ -52,7 +53,7 @@ try {
       const page = await context.newPage();
       await page.goto(url);
       await page.waitForSelector('#feed [data-key]');
-      const check = async state => {
+      const check = async (state: string) => {
         await page.waitForTimeout(250);
         const tag = `${width}-${scheme}-${state}`;
         await page.screenshot({ path: join(shots, tag + '.png'), fullPage: true });
