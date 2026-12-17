@@ -8,23 +8,36 @@ para um agente sem publicar comentários nem alterar o servidor Git.
 
 ## Comece em 2 minutos
 
-Precisa do Node 22 ou mais novo.
+Com o executável nativo no `PATH`, rode estes comandos para conhecer a fila
+com dados fictícios. A CLI funciona sem iniciar o servidor.
+
+```sh
+diffround inbox now --demo
+diffround serve --demo --open
+```
+
+Para usar suas contas, rode `diffround start`. Em **Conexões**, escolha o
+provedor, faça login e salve os repositórios. Clique em **Atualizar**.
+O servidor escuta apenas em `127.0.0.1`. Use Ctrl+C para encerrá-lo.
+
+## Instalar a partir do código
+
+A versão padrão reúne CLI e dashboard em um executável. Para compilá-la,
+instale Rust estável, Node.js 24 e pnpm 10. No Linux, você também precisa
+de pkg-config e dos cabeçalhos do OpenSSL. Depois de compilar, o executável
+funciona sem Node.js ou pnpm.
 
 ```sh
 git clone https://github.com/fabiohk/diffround.git
 cd diffround
-npm install -g "./$(npm pack --silent)"
-diffround start
+pnpm --dir apps/dashboard install --frozen-lockfile
+pnpm --dir apps/dashboard build
+cargo install --locked --path crates/cli
 ```
 
-`start` abre o dashboard no navegador. Em **Conexões**, entre no GitHub,
-GitLab ou Bitbucket e escolha os repositórios; a fila aparece na hora.
-
-Para atualizar, pare o `diffround start` e rode `git pull` e as duas últimas
-linhas de novo na mesma pasta. Não use `npm install -g github:fabiohk/diffround`:
-no npm 11 o comando `diffround` fica quebrado mesmo com a instalação dizendo que deu certo.
-
-Para experimentar sem conta, com dados fictícios: `diffround serve --demo`.
+Para instalar apenas a CLI, rode `cargo install --locked --path crates/cli --no-default-features`
+na raiz do repositório. Essa variante dispensa as duas etapas com pnpm e
+mantém os conectores, `watch` e MCP. Veja [compilação e pacotes](CONTRIBUTING.md#compilar-a-versão-nativa).
 
 ## Veja funcionando
 
@@ -43,6 +56,7 @@ No terminal, rode `diffround inbox now --demo` para ver o que pede sua atenção
 
 ```sh
 diffround start                       # dashboard no navegador
+diffround serve --port 8080          # servidor em primeiro plano
 diffround inbox now                   # o que pede você agora, na CLI
 diffround watch                       # avisa quando algo entra em Agora
 diffround open next --agent codex     # comando pronto pra revisar com um agente

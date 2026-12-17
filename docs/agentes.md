@@ -23,14 +23,15 @@ só neste navegador) e escolha o agente:
 | --- | --- |
 | Claude Code | Link `claude-cli://open` com a pasta e a instrução, ou o comando `claude --permission-mode plan`. |
 | Claude Desktop | Link `claude://code/new` com a pasta e a instrução. O app pede confirmação da pasta. |
-| Codex | **Abrir** abre um terminal com `codex -s read-only -a on-request` na pasta. **No app** usa o link `codex://new` do app do Codex. Ou copie o comando. |
+| Codex | **Abrir** abre um terminal com `codex -s read-only -a on-request` na pasta. **Abrir Codex** usa o link `codex://new` do app do Codex. Ou copie o comando. |
 | opencode | **Abrir** abre um terminal com `opencode --agent plan --prompt` na pasta. Ou copie o comando. |
 
 O terminal é aberto pelo `diffround start` no próprio computador (macOS e
 Linux; no Windows, use o comando). A instrução e a pasta vão por arquivos
 temporários que só você lê, apagados quando o terminal abre, e nada do PR passa
-pelo shell como comando. Em **Ao clicar em Iniciar revisão**, escolha só marcar
-o PR na fila ou marcar e abrir um dos agentes. O padrão é o Claude Code.
+pelo shell como comando. Para iniciar o agente, abra **Contexto pro agente**,
+escolha o agente e a pasta, confira a instrução e clique em **Abrir no terminal**.
+Marcar a revisão na fila é uma ação independente.
 
 Os links só preenchem a instrução: você confere e envia no app. O link do
 Claude Code passa a funcionar depois que você usou `claude` no terminal pelo

@@ -2,12 +2,9 @@
 
 [← Voltar ao README](../README.md)
 
-Para experimentar sem conta, execute `node cli.mjs serve --demo`
-(ou `diffround serve --demo` se instalou a CLI) e abra o endereço local que o
+Para experimentar sem conta, execute `diffround serve --demo` e abra o endereço local que o
 comando imprimir. A demo funciona offline, usa dados fictícios de GitHub e
-GitLab e não lê conexões, tokens ou marcações da sua fila real. Também é possível
-abrir `demo.html` diretamente no navegador. Para reconstruí-lo a partir do
-código, use `npm run build`.
+GitLab e não lê conexões, tokens ou marcações da sua fila real. A [demo estática](publicar-demo.md) roda somente no navegador.
 
 - **Agora** mostra o que precisa de você, com retornos primeiro. Seus próprios
   PRs entram aqui quando o próximo passo é seu: conflito com a base, CI falhando,
@@ -33,8 +30,7 @@ código, use `npm run build`.
 - **Troféus** mostra suas conquistas, contadas só no seu computador (veja
   [Troféus](#troféus)). A arquitetura está em [ARCHITECTURE.md](../ARCHITECTURE.md).
 
-A demo persiste ações no navegador, separadas da fila conectada. Snapshots importados
-são lidos na memória da aba. A exportação em **Fonte de dados** contém o
+O servidor mantém a demo e o snapshot importado em memória até o encerramento ou a troca de fonte. A demo estática guarda as marcas no navegador. A exportação em **Fonte de dados** contém o
 snapshot de origem para a CLI, não as marcações pessoais.
 
 ## Troféus

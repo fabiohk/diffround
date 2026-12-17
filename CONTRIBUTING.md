@@ -46,6 +46,8 @@ pnpm check
 pnpm test
 cd ../..
 cargo test --locked --workspace
+cargo build --locked -p diffround
+node scripts/check-native.mjs
 npm test
 ```
 
@@ -75,9 +77,11 @@ Use dados fictícios para comparar as filas, sem conectar contas pessoais.
   `scripts/layout-check.mjs`, que abre cada tela e janela de 1440px a 360px e
   falha se algo sair da caixa. Não precisa gerar essas imagens à mão.
 
-Para rodar esses dois scripts localmente, instale o Playwright fora do projeto
-(`npm install --no-save playwright` e `npx playwright install chromium`) e use
-`npm run demo:dashboard` ou `node scripts/layout-check.mjs`.
+Para regenerar as imagens, instale ffmpeg e Chromium, compile o dashboard
+e rode `cargo build --locked -p diffround`. Use `npm run demo:cli`,
+`npm run demo:dashboard` e `node scripts/layout-check.mjs`. Para testar o
+executável de distribuição, defina `DIFFROUND_BIN` com o caminho absoluto
+do binário compilado em modo release.
 
 ## Pacotes nativos
 

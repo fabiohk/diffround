@@ -43,8 +43,7 @@ autor e montar o contexto pro agente.
 
 **Abrir no agente**: Claude Code e Claude Desktop abrem com a instrução já
 preenchida; Codex e opencode abrem num terminal deste computador, em modo de
-leitura ou de plano. **Iniciar revisão** marca o PR e já abre o agente que
-você escolher. A instrução já vem com os limites de somente leitura.
+leitura ou de plano. Na fila conectada, **Abrir no terminal** inicia o agente selecionado. A instrução já vem com os limites de somente leitura.
 
 ![Dashboard: contexto pro agente](demo/dashboard-agent.png)
 

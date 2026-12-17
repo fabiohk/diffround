@@ -4,12 +4,12 @@
   <rect width="792" height="448" rx="10" fill="#0f1a2b"/>
   <circle cx="20" cy="20" r="6" fill="#ff5f57"/><circle cx="40" cy="20" r="6" fill="#febc2e"/><circle cx="60" cy="20" r="6" fill="#28c840"/>
   <text x="396" y="24" text-anchor="middle" class="t">Esperar a próxima rodada e abrir no agente</text>
-  <text x="22" y="60"><tspan class="p">$ </tspan><tspan class="c">diffround watch --once --reviews</tspan></text>
+  <text x="22" y="60"><tspan class="p">$ </tspan><tspan class="c">diffround watch --once --reviews --demo</tspan></text>
   <text x="22" y="80" class="o">Voltou pra você  github@github.example.invalid/atlas/api#83  Reprocessar eventos com</text>
   <text x="22" y="100" class="o">  idempotência</text>
   <text x="22" y="120" class="o">  diffround open github@github.example.invalid/atlas/api#83</text>
   <text x="22" y="140" class="o"> </text>
-  <text x="22" y="160"><tspan class="p">$ </tspan><tspan class="c">diffround open next --agent codex --dir /home/voce/code/api</tspan></text>
+  <text x="22" y="160"><tspan class="p">$ </tspan><tspan class="c">diffround open next --agent codex --dir /home/voce/code/api --demo</tspan></text>
   <text x="22" y="180" class="o">github@github.example.invalid/atlas/api#83 · revisar</text>
   <text x="22" y="200" class="o"> </text>
   <text x="22" y="220" class="o">Codex</text>

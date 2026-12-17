@@ -2,8 +2,7 @@
 
 [← Voltar ao README](../README.md)
 
-Instale como em [Comece em 2 minutos](../README.md#comece-em-2-minutos). Dentro do
-checkout, você também pode trocar `diffround` por `node cli.mjs`.
+Instale como em [Comece em 2 minutos](../README.md#comece-em-2-minutos). No checkout, também é possível usar `./target/release/diffround` após compilar.
 
 ## Pelo dashboard
 
@@ -15,14 +14,11 @@ checkout, você também pode trocar `diffround` por `node cli.mjs`.
    - **Qualquer provedor**: cole um token de leitura e clique em
      **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token
      e só salva se ele for aceito.
-3. Marque até 5 repositórios por provedor na lista, que traz os repositórios
-   da sua conta e tem busca. **Sugerir pelos meus PRs** já marca os
-   repositórios onde você tem PRs abertos ou pedidos de revisão. Um repositório
-   que não aparece na lista pode ser digitado na busca. Clique em
-   **Salvar repositórios** e a fila aparece na hora.
-4. A fila se atualiza sozinha a cada 2 minutos enquanto a aba está aberta e
-   visível, e espera mais se a origem limitar as leituras. Dá para desligar em
-   **Fonte de dados**.
+3. Digite até cinco repositórios por provedor, um por linha, ou escolha
+   sugestões com base nos seus PRs. Clique em **Salvar repositórios**,
+   feche a janela e clique em **Atualizar**.
+4. Por padrão, a fila conectada atualiza a cada dois minutos com a aba
+   visível e sem diálogo aberto. Desative em **Fonte de dados**.
 
 | Provedor | Onde criar o token | Permissão |
 | --- | --- | --- |
@@ -32,7 +28,7 @@ checkout, você também pode trocar `diffround` por `node cli.mjs`.
 
 O token fica só neste computador, em `credentials.json` no perfil local
 (legível só por você), e o navegador nunca recebe um token de volta.
-**Esquecer token** apaga o token salvo; `diffround logout github` faz o
+**Sair da conta** apaga o token salvo; `diffround logout github` faz o
 mesmo pelo terminal. Um token no terminal (variável de ambiente) sempre tem
 prioridade sobre o salvo, e a CLI usa os tokens salvos pelo dashboard.
 
@@ -108,13 +104,11 @@ diffround inbox watch --json
 diffround serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit 3
 ```
 
-`serve` imprime a página local. Ela consulta as mesmas origens e lê as
-marcações ao atualizar ou ao voltar para a janela. Conexões salvas em
-**Conexões** valem na hora; as feitas por `diffround connect` valem ao
-reiniciar `serve`. Com flags de provedor, a tela Conexões fica oculta. JSON é opcional para exportar ou trabalhar offline.
-Para experimentar no dashboard sem usar o perfil, execute `diffround serve --demo`.
-Para snapshots, use **Fonte de dados → Abrir snapshot JSON** no navegador
-ou passe `--input arquivo.json` a um comando de fila da CLI.
+`serve` imprime o endereço local. Clique em **Atualizar** após mudar a
+configuração pelo terminal. Ao passar provedores diretamente na linha de
+comando, a seleção explícita substitui o perfil e a edição das conexões fica
+indisponível. Para trabalhar offline, abra um snapshot v1 em **Fonte de dados**
+ou use `--input arquivo.json` na CLI.
 
 | Origem | Credencial local | O que a fila consegue provar |
 | --- | --- | --- |

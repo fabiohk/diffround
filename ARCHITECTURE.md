@@ -1,7 +1,7 @@
 # Arquitetura do DiffRound
 
 O local conectado não exige importação. Uma mesma CLI abre o dashboard local
-ou imprime a fila no terminal. Apenas o processo Node toca nas credenciais.
+ou imprime a fila no terminal. O processo Rust gerencia as credenciais locais.
 
 ```mermaid
 flowchart TD
@@ -19,18 +19,18 @@ flowchart TD
     Dashboard --> Handoff
 ```
 
-- **Adaptador**: `id`, `projects`, `read()`. A escolha do provedor e dos
+- **Adaptador** em `crates/cli/src/providers/`. A escolha do provedor e dos
   repositórios é validada no comando connect, não por um proxy aberto no
   navegador. Só usa leitura e hosts oficiais específicos.
-- **Contrato**: dados v1 passam por `sources.mjs`, com identidade
+- **Contrato**: dados v1 passam por `crates/core/src/snapshot.rs`, com identidade
   `provider@host/namespace/repo#id`, pessoa revisora por origem e capacidade
   explícita. JSON é um detalhe do contrato, não uma etapa de onboarding.
-- **Motor**: `engine.mjs` e `workspace.mjs` separam o próximo PR de itens
+- **Motor**: `crates/core/src/lib.rs` e `workspace.rs` separam o próximo PR de itens
   em acompanhamento. Ancestralidade desconhecida não é “commit novo”.
   Uma atribuição explícita pode aparecer na fila com histórico incompleto,
   sem afirmar que é a primeira revisão.
-- **Serviço local**: `dashboard.mjs` vincula a porta a `127.0.0.1`,
-  aplica checagem de origem e usa cache transitório de 30 segundos.
+- **Serviço local**: `crates/cli/src/server.rs` vincula a porta a `127.0.0.1`,
+  verifica host e origem e mantém a leitura em memória até a próxima atualização.
   Um token colado em **Conexões**, ou recebido pelo **Entrar com GitHub**
   (device flow, só com o client ID público), é testado no provedor e gravado em
   `credentials.json` no perfil (0600, pasta 0700); ele nunca volta para o
@@ -45,27 +45,15 @@ flowchart TD
 - **Demo no site**: interface estática e dados fictícios; nenhum token ou
   conector real é configurado pelo site.
 
-## Arquitetura / roadmap cloud
+## Distribuição
 
-Hoje o DiffRound roda inteiro no seu computador e funciona sem servidor
-nosso. Uma versão cloud pode vir depois, e o código já separa as partes que
-mudariam:
+A feature `dashboard` inclui o servidor Axum e os arquivos compilados
+pelo Vite. O build lê `apps/dashboard/dist`. Sem essa feature, os comandos
+de terminal funcionam sem o frontend. O servidor só inicia com `serve` ou
+`start`. A CLI e o servidor carregam as origens em processos independentes e
+compartilham o perfil local. Para ver uma marca feita pela CLI, atualize a fila.
 
-- **A página só fala com uma API.** O navegador chama rotas `/api/*` do
-  processo local e nunca lê arquivos nem recebe tokens. Uma versão cloud
-  serviria as mesmas rotas, com login de usuário na frente.
-- **Tokens atrás de uma interface.** `setup.mjs` recebe um
-  `credentialStore` com `read()` e `save(provedor, valor|null)`. Hoje é
-  `localCredentialStore` (`credentials.json`, 0600). Na cloud seria um
-  armazenamento no servidor, cifrado e separado por usuário.
-- **Login nos provedores atrás de funções pequenas.** `whoAmI` testa um
-  token e `connectors/github-device.mjs` faz o device flow do GitHub, que
-  precisa só do client ID público. Na cloud, o mesmo app OAuth usaria o
-  fluxo web com redirect, e o client secret ficaria só no servidor.
-- **Conectores não sabem de onde vem o token.** Eles leem o ambiente que o
-  setup monta, então mudar a origem do token não mexe neles.
-
-O que ainda falta para a cloud, e não existe agora de propósito: contas de
-usuário, um banco para conexões e marcas da fila, webhooks no lugar de
-consultas periódicas, e hospedagem. A demo estática não realiza consultas
-reais e não precisa de cadastro.
+O Svelte usa `/api/rows` na versão nativa. A página estática funciona sem
+servidor e usa o motor JavaScript com dados fictícios ou importados. A suíte
+de compatibilidade compara os resultados da CLI e do dashboard com a versão
+de referência em Node.

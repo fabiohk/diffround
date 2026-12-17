@@ -5,12 +5,12 @@ um processo local; o servidor não abre porta HTTP, não executa agentes nem
 publica comentários, aprovações ou merges. Não é necessário um serviço DiffRound.
 
 Instale o executável localmente ou aponte para o checkout com
-`/caminho/absoluto/node /caminho/absoluto/cli.mjs mcp`. Use caminhos absolutos
+`/caminho/absoluto/target/release/diffround mcp`. Use caminhos absolutos
 em clientes gráficos (eles podem não herdar seu `PATH` ou diretório atual).
 O comando sem opções segue a fonte local configurada. Use `--demo` para dados
 fictícios embutidos ou
 `--input /caminho/absoluto/snapshot.json` para um snapshot local.
-O alias antigo `review-baton` continua disponível. Exemplos abaixo não baixam pacotes, não configuram contas e não têm credenciais.
+Em configurações antigas, substitua `review-baton` por `diffround`. Exemplos abaixo não baixam pacotes, não configuram contas e não têm credenciais.
 
 ## Claude Desktop
 
