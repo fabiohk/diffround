@@ -57,7 +57,14 @@ jobs:
           "$name/$exe" inbox now --demo > inbox.txt
           grep -F 'atlas/api#83' inbox.txt
           tar -czf "$name.tar.gz" "$name"
-          openssl dgst -sha256 -r "$name.tar.gz" > "$name.tar.gz.sha256"
+          python3 - "$name.tar.gz" <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          import sys
+          package = Path(sys.argv[1])
+          digest = sha256(package.read_bytes()).hexdigest()
+          Path(f"{package}.sha256").write_bytes(f"{digest} *{package}\n".encode())
+          PY
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
@@ -66,3 +73,29 @@ jobs:
             ${{ steps.archive.outputs.name }}.tar.gz
             ${{ steps.archive.outputs.name }}.tar.gz.sha256
           if-no-files-found: error
+
+  attest:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diffround-*
+          path: packages
+          merge-multiple: true
+      - name: Verify all six archives
+        working-directory: packages
+        run: |
+          archives=(*.tar.gz)
+          test "${#archives[@]}" -eq 6
+          for archive in "${archives[@]}"; do
+            sha256sum --check "$archive.sha256"
+          done
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: packages/*.tar.gz

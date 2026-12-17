@@ -84,7 +84,10 @@ Para rodar esses dois scripts localmente, instale o Playwright fora do projeto
 O workflow **Native packages** roda manualmente ou ao enviar uma tag
 `v*`. Ele compila as duas variantes em Linux, macOS e Windows, verifica a
 fila da demo e guarda os arquivos `.tar.gz` e os hashes SHA-256 nos artefatos
-do GitHub Actions. A publicação de uma release é separada.
+do GitHub Actions. Em tags, o workflow também verifica os seis arquivos e
+gera atestados de proveniência. Para conferir um pacote baixado, use
+`gh attestation verify arquivo.tar.gz --repo fabiohk/diffround`. A publicação
+de uma release é separada.
 
 ## Commits
 
