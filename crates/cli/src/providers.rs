@@ -191,6 +191,17 @@ impl<'a> Provider<'a> {
                 let saved = load("credentials.json")?;
                 token = text(&saved[id]["token"]).to_owned();
                 email = text(&saved[id]["email"]).to_owned();
+                if id == "bitbucket" && token.is_empty() {
+                    token = env::var("TWG_BBC_TOKEN").unwrap_or_default().trim().into();
+                    email = env::var("TWG_USER").unwrap_or_default().trim().into();
+                    ensure!(
+                        token.is_empty()
+                            || (email.contains('@')
+                                && !email.contains(':')
+                                && !email.contains(char::is_whitespace)),
+                        "TWG_BBC_TOKEN precisa de TWG_USER."
+                    );
+                }
                 if token.is_empty() {
                     token = cli_token(id).unwrap_or_default()
                 }
