@@ -53,7 +53,8 @@ de terminal funcionam sem o frontend. O servidor só inicia com `serve` ou
 `start`. A CLI e o servidor carregam as origens em processos independentes e
 compartilham o perfil local. Para ver uma marca feita pela CLI, atualize a fila.
 
-O Svelte usa `/api/rows` na versão nativa. A página estática funciona sem
-servidor e usa o motor JavaScript com dados fictícios ou importados. A suíte
-de compatibilidade compara os resultados da CLI e do dashboard com a versão
-de referência em Node.
+O Svelte usa `/api/rows` na versão nativa. A página estática inclui o mesmo
+núcleo Rust compilado para WebAssembly pelo crate `diffround-browser`.
+O navegador processa os dados fictícios e os snapshots importados localmente.
+O build da CLI remove o módulo WebAssembly da página embutida, pois o
+servidor local já executa o núcleo Rust.

@@ -8,6 +8,12 @@ fn main() {
     println!("cargo:rerun-if-changed={}", dist.display());
     let index = fs::read_to_string(dist.join("index.html"))
         .expect("Build apps/dashboard with pnpm install --frozen-lockfile && pnpm build first");
+    // The native service already runs the engine. Leave the offline module out of the binary.
+    let index = index
+        .lines()
+        .filter(|s| !s.contains("name=\"diffround-engine\""))
+        .collect::<Vec<_>>()
+        .join("\n");
     let index = index.replace(
         "<head>",
         "<head><meta name=\"diffround-local\" content=\"1\">",

@@ -1,9 +1,11 @@
 <script lang="ts">
-  import {agentTargets,agentLaunch,agentFolder} from '../../../agents.mjs';
-  import {agentBrief} from '../../../workspace.mjs';
+  import {engine} from './engine';
   import {type Row,type Prompts,native,request,preference,save} from './dashboard';
+  const agentTargets={'claude-code':'Claude Code','claude-desktop':'Claude Desktop',codex:'Codex',opencode:'opencode'};
+  interface Launch {prompt:string;name:string;link?:string;app?:string;command?:string;note?:string}
   let {row,prompts,connected}:{row:Row;prompts:Prompts;connected:boolean}=$props();
-  let target=$state(preference('target','codex'));
+  const savedTarget=preference('target','codex');
+  let target=$state(Object.hasOwn(agentTargets,savedTarget)?savedTarget:'codex');
   let folder=$state('');
   $effect(()=>{folder=preference('folder-'+row.repo,'');});
   async function openTerminal(){
@@ -15,8 +17,6 @@
   }
   let intent=$state<'review'|'explain'>('review');
   let status=$state('');
-  let prompt=$derived(agentBrief(row,intent,prompts[intent]));
-  let local=$derived(agentLaunch(target,{prompt,dir:folder,repo:row.repo,provider:row.identity.provider}));
   async function copy(value:string){
     try{await navigator.clipboard.writeText(value);status='Copiado.';}
     catch{status='Selecione o texto e copie manualmente.';}
@@ -27,34 +27,42 @@
       await copy(JSON.stringify(context,null,2));
     }catch{status='Não foi possível copiar o contexto.';}
   }
-  let remote=$state<typeof local>();
-  let launch=$derived(remote??local);
+  let launch=$state.raw<Launch>();
+  let failed=$state(false);
   $effect(()=>{
-    if(!native)return;
-    const body={key:row.key,target,folder,explain:intent==='explain'};
-    remote=undefined;
+    const explain=intent==='explain';
+    const body={key:row.key,target,folder,explain};
+    launch=undefined;
+    failed=false;
+    status='';
+    if(!native){
+      try{launch=engine<Launch>({op:'launch',row,target,folder,explain,prompts});}
+      catch{failed=true;}
+      return;
+    }
     let active=true;
     const timer=setTimeout(async()=>{
       try {
-        const result=await request<typeof local>('launch',body);
-        if(active) remote=result;
-      }catch{if(active)status='Usando instrução gerada no navegador.';}
-    },250);
+        const result=await request<Launch>('launch',body);
+        if(active) launch=result;
+      }catch{if(active)failed=true;}
+    },150);
     return ()=>{active=false;clearTimeout(timer);};
   });
 </script>
 <label>Objetivo <select bind:value={intent}><option value="review">Revisar</option><option value="explain">Explicar</option></select></label>
 <label>Agente <select bind:value={target} onchange={e=>save('target',e.currentTarget.value)}>
-  {#each Object.entries(agentTargets) as [id,item]}<option value={id}>{item.name}</option>{/each}
+  {#each Object.entries(agentTargets) as [id,item]}<option value={id}>{item}</option>{/each}
 </select></label>
 <label>Pasta local <input id="agent-folder" bind:value={folder} placeholder="/home/voce/code/api"></label>
-{#if folder && !agentFolder(folder)}<p>Informe um caminho absoluto válido.</p>{/if}
-<textarea readonly aria-label="Instrução" value={prompt}></textarea>
+{#if failed}<p role="alert">Não foi possível preparar a instrução. Confira o agente e o caminho absoluto da pasta.</p>
+{:else if launch}
+<textarea readonly aria-label="Instrução" value={launch.prompt}></textarea>
 <div class="sheet-actions">
-  <button class="primary" onclick={()=>copy(prompt)}>Copiar instrução</button>
+  <button class="primary" onclick={()=>copy(launch?.prompt ?? "")}>Copiar instrução</button>
   {#if native}<button class="quiet" onclick={copyContext}>Copiar JSON</button>{/if}
   {#if connected && (target==='codex'||target==='opencode')}
-    <button class="quiet" disabled={!folder||!agentFolder(folder)} onclick={openTerminal}>Abrir no terminal</button>
+    <button class="quiet" disabled={!folder} onclick={openTerminal}>Abrir no terminal</button>
   {/if}
   {#if launch.link}<a href={launch.link}>Abrir {launch.name}</a>
   {:else if launch.app}<a href={launch.app}>Abrir {launch.name}</a>{/if}
@@ -62,6 +70,7 @@
 {#if launch.note}<p>{launch.note}</p>{/if}
 {#if launch.command}
   <pre>{launch.command}</pre>
-  <button class="quiet" onclick={()=>copy(launch.command ?? '')}>Copiar comando</button>
+  <button class="quiet" onclick={()=>copy(launch?.command ?? '')}>Copiar comando</button>
 {/if}
+{:else}<p>Preparando instrução…</p>{/if}
 <p role="status">{status}</p>

@@ -2,7 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
-import { preview } from 'vite';
+import { buildSite } from '../../site.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 
 type Change = { number: number; title: string; identity: {provider:string;host:string;project:string;id:string} };
 const demo: {prs: Change[]} = JSON.parse(readFileSync(new URL('../../crates/cli/demo.json', import.meta.url), 'utf8'));
@@ -17,15 +21,25 @@ function expected(pr: Change) {
 }
 const native = process.env.DIFFROUND_DASHBOARD_URL;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
-let server;
+const dir = pathToFileURL(mkdtempSync(join(tmpdir(), 'diffround-')) + '/');
 try {
-  if (!native) server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-  const url = native ?? server?.resolvedUrls?.local[0];
-  assert(url);
+  const url = native ?? 'https://demo.invalid/';
+  const context = await browser.newContext();
+  if (!native) {
+    await buildSite(dir);
+    const headers = readFileSync(new URL('_headers', dir), 'utf8');
+    const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1];
+    assert(csp);
+    const body = readFileSync(new URL('index.html', dir));
+    await context.route('**/*', route => route.request().url() === url
+      ? route.fulfill({body, contentType:'text/html; charset=utf-8', headers:{'Content-Security-Policy':csp}})
+      : route.abort());
+  }
   const errors:string[] = [];
   let count = 0;
   for (const width of [1280, 360]) {
-    const page = await browser.newPage({ viewport: {width, height:850} });
+    const page = await context.newPage();
+    await page.setViewportSize({width, height:850});
     page.on('pageerror', error => errors.push(error.message));
     const ready = native && page.waitForResponse(r => r.url().endsWith('/api/rows'));
     await page.goto(url);
@@ -45,11 +59,20 @@ try {
         count++;
       }
     }
+    await page.fill('#search', '');
+    await page.click('[data-view=now]');
+    await rows.first().click();
+    await page.locator('[data-action="packet"]:visible').first().click();
+    const prompt = page.getByLabel('Instrução', {exact:true});
+    assert.match(await prompt.inputValue(), /^Revise .*#/s);
+    await page.getByLabel('Objetivo').selectOption('explain');
+    assert.match(await prompt.inputValue(), /^Explique .*somente leitura/s);
+    count++;
     await page.close();
   }
   // Import the same optional public snapshot in both modes, without credentials.
   if (process.env.DIFFROUND_PUBLIC_SNAPSHOT) {
-    const page = await browser.newPage();
+    const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url);
     await page.locator('#feed [data-key]').first().waitFor();
@@ -73,5 +96,5 @@ try {
   console.log(count, 'comparações passaram');
 } finally {
   await browser.close();
-  await server?.close();
+  rmSync(dir, {recursive:true, force:true});
 }

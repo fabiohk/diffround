@@ -7,35 +7,15 @@ on:
     paths:
       - 'crates/**'
       - 'apps/dashboard/**'
-      - scripts/native-demo.mjs
-      - demo.html
-      - app.js
-      - template.html
-      - style.css
-      - feed.css
-      - theme.js
-      - demo.mjs
-      - workspace.mjs
-      - build.mjs
-      - scripts/demo-dashboard.mjs
-      - scripts/layout-check.mjs
+      - 'scripts/*.ts'
+      - Cargo.*
       - .github/workflows/demos.yml
   pull_request:
     paths:
       - 'crates/**'
       - 'apps/dashboard/**'
-      - scripts/native-demo.mjs
-      - demo.html
-      - app.js
-      - template.html
-      - style.css
-      - feed.css
-      - theme.js
-      - demo.mjs
-      - workspace.mjs
-      - build.mjs
-      - scripts/demo-dashboard.mjs
-      - scripts/layout-check.mjs
+      - 'scripts/*.ts'
+      - Cargo.*
       - .github/workflows/demos.yml
 
 permissions:
@@ -64,11 +44,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - working-directory: apps/dashboard
         run: |
+          rustup target add wasm32-unknown-unknown
           pnpm install --frozen-lockfile
           pnpm build
           echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - run: cargo build --locked -p diffround
-      - run: node scripts/demo-dashboard.mjs
+      - run: node scripts/demo-dashboard.ts
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard-demos
@@ -79,7 +60,7 @@ jobs:
           retention-days: 14
       # Every view and dialog at common widths, phone to desktop. Fails when something spills out of its box.
       - name: Check the layout
-        run: node scripts/layout-check.mjs
+        run: node scripts/layout-check.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -97,4 +78,4 @@ jobs:
           if git diff --quiet -- docs/demo/dashboard*.png docs/demo/dashboard.gif; then
             exit 0
           fi
-          node scripts/demo-commit.mjs | gh api graphql --input -
+          node scripts/demo-commit.ts | gh api graphql --input -

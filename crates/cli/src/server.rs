@@ -74,7 +74,10 @@ impl Session {
         )
     }
     fn payload(&mut self) -> Result<Value> {
-        let rows = self.items()?;
+        let mut rows = self.items()?;
+        for row in &mut rows {
+            row["releaseChecklist"] = diffround_core::workspace::checklist(row);
+        }
         let mode = if self.imported || self.args.input.is_some() {
             "Snapshot local"
         } else if self.args.demo {
@@ -147,7 +150,7 @@ impl Session {
                 if matches!(path, "launch" | "terminal") {
                     let prompt =
                         agents::with_prompts(row, body["explain"] == true, &self.preferences()?)?;
-                    let launch = agents::launch(
+                    let mut launch = agents::launch(
                         body["target"].as_str().unwrap_or_default(),
                         &prompt,
                         body["folder"].as_str().unwrap_or_default(),
@@ -165,6 +168,7 @@ impl Session {
                             &prompt,
                         )?;
                     }
+                    launch["prompt"] = json!(prompt);
                     return Ok(launch);
                 }
                 let action = body["action"].as_str().unwrap_or_default();

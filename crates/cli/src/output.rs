@@ -1,5 +1,6 @@
 use super::*;
 use diffround_core::workspace;
+use diffround_core::workspace::checklist;
 use serde_json::Value as V;
 fn text(v: &V) -> &str {
     v.as_str().unwrap_or_default()
@@ -162,44 +163,6 @@ pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
         "Nenhuma mudança nesta visão.",
     );
     Ok(())
-}
-fn checklist(p: &V) -> V {
-    let r = &p["release"];
-    let Some(changes) = r["changes"].as_array() else {
-        return V::Null;
-    };
-    let mut warnings = Vec::new();
-    if r["complete"] != true || changes.is_empty() {
-        warnings.push(
-            "Cobertura incompleta: não foi possível verificar todos os PRs da release.".to_string(),
-        )
-    }
-    for c in changes.iter().filter(|c| c["covered"] != true) {
-        warnings.push(format!(
-            "#{} {} · {}",
-            c["number"],
-            text(&c["title"]),
-            if c["covered"].is_null() {
-                "cobertura não informada"
-            } else {
-                "você não aprovou"
-            }
-        ))
-    }
-    for c in r["outside"].as_array().unwrap() {
-        warnings.push(format!("Commit fora dos PRs: {}", text(c)))
-    }
-    if p["ci"] != "passed" {
-        warnings.push(
-            if p["ci"] == "failed" {
-                "O CI da release está falhando."
-            } else {
-                "CI da release não confirmado como verde."
-            }
-            .to_string(),
-        )
-    }
-    json!({"warnings":warnings,"covered":changes.iter().filter(|c|c["covered"]==true).collect::<Vec<_>>(),"total":changes.len()})
 }
 pub fn view(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
     if a.command == "metrics" {

@@ -1,5 +1,5 @@
 // The public demo site: only the demo page, with fictional data, and the same strict headers as the local dashboard.
-// `npm run site` writes it to site/. Nothing else from the repository goes there.
+// `pnpm run site` writes it to site/. Nothing else from the repository goes there.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 

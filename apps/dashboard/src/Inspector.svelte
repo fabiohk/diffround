@@ -1,8 +1,7 @@
 <script lang="ts">
   import type {Row,Action} from './dashboard';
-  import {releaseChecklist} from '../../../workspace.mjs';
   let {row,mark,packet}:{row:Row;mark:(action:Action)=>void;packet:()=>void}=$props();
-  let coverage=$derived(releaseChecklist(row));
+  let coverage=$derived(row.releaseChecklist);
 </script>
 <div class="inspector-top">
   <span class="eyebrow">{row.repo} #{row.number}</span>

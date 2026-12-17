@@ -8,5 +8,7 @@ publish = false
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 
-serde_json = "1"
+serde_json = {version="1",features=["preserve_order"]}
 url = "2"
+regex = "1"
+anyhow = "1"

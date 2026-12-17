@@ -1,13 +1,12 @@
 <script lang="ts">
   import Connections from "./Connections.svelte";
   import {onMount} from 'svelte';
-  import {normalizeSnapshot, MAX_SNAPSHOT_BYTES} from '../../../sources.mjs';
-  import {trophyRecord,trophyView,trophyEmpty} from '../../../trophies.mjs';
   import {uiGroups,uiViews,uiMarks} from './views';
   import {native,request,demoSource,demoState,offlineRows,preference,save,type Payload,type Row,type Action,type Prompts,type Trophy} from './dashboard';
   import Inspector from './Inspector.svelte';
   import Packet from './Packet.svelte';
 
+  const MAX_SNAPSHOT_BYTES=5*1024*1024;
   type View=keyof typeof uiViews;
   const views=Object.keys(uiViews) as View[];
   const menu={trophies:'Troféus',source:'Fonte de dados',connections:'Conexões',prompts:'Prompts'};
@@ -27,8 +26,8 @@
   const saved=demoState();
   let round=$state(!native&&saved.round);
   let demo=$state(!native);
-  let source=demoSource(saved.round);
-  let data=normalizeSnapshot(source);
+  let source:unknown=native?null:demoSource(saved.round);
+
   let marks=saved.marks;
 
   function saveDemo(){
@@ -36,9 +35,9 @@
   }
   function seed(advanced:boolean){
     demo=true;round=advanced;
-    if(!advanced){marks={};history=trophyEmpty();trophies=trophyView(history);}
-    source=demoSource(round);data=normalizeSnapshot(source);
-    all=offlineRows(data,marks);saveDemo();dialog.close();
+    if(!advanced){marks={};history=null;}
+    source=demoSource(round);
+    applyOffline(offlineRows(source,marks,history));saveDemo();dialog.close();
     view='now';query=selected=repo=origin='';sort='priority';
     mode='Demo com dados fictícios';
   }
@@ -49,9 +48,18 @@
     link.download='snapshot.json';link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
-  let history=trophyEmpty();
-  let trophies=$state.raw<Trophy[]>(trophyView(history));
-  let all=$state.raw<Row[]>(native?[]:offlineRows(data,marks));
+  let history:unknown=null;
+  let trophies=$state.raw<Trophy[]>([]);
+  let all=$state.raw<Row[]>([]);
+  function applyOffline(result:ReturnType<typeof offlineRows>){
+    history=result.history;
+    trophies=result.trophies;
+    all=result.rows;
+  }
+  if(!native){
+    try{applyOffline(offlineRows(source,marks,history));}
+    catch{error='Não foi possível iniciar o motor de revisão. Recarregue a página.';}
+  }
   let rows=$derived.by(()=>{
     const needle=query.trim().toLowerCase();
     const result=all.filter(p=>(!repo||repo===p.repo)&&(!origin||origin===p.instance)&&
@@ -113,10 +121,8 @@
         const local=marks[row.key]??={};
         if(action==='take'||action==='return') local.taken=action==='take';
         else local.hidden=action==='hide';
-        all=offlineRows(data,marks);saveDemo();
-        const record=trophyRecord(history,{rows:all as never[],took:action==='take'?row as never:null});
-        history=record.state;
-        trophies=trophyView(history);
+        applyOffline(offlineRows(source,marks,history,action==='take'?row:undefined));
+        saveDemo();
       }
       selected='';
     });
@@ -130,8 +136,8 @@
       const raw=JSON.parse(await file.text());
       if(native)update(await request('import',raw));
       else{
-        data=normalizeSnapshot(raw);source=raw;demo=false;marks={};all=offlineRows(data,marks);
-        mode='Snapshot local';history=trophyEmpty();trophies=trophyView(history);
+        applyOffline(offlineRows(raw,{},null));source=raw;demo=false;marks={};
+        mode='Snapshot local';
       }
       view='now';query=selected=repo=origin='';sort='priority';
     });

@@ -316,10 +316,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "diffround-browser"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "diffround-core",
+ "serde_json",
+]
+
+[[package]]
 name = "diffround-core"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "chrono",
+ "regex",
  "serde",
  "serde_json",
  "url",

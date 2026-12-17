@@ -30,13 +30,14 @@ funciona sem Node.js ou pnpm.
 ```sh
 git clone https://github.com/fabiohk/diffround.git
 cd diffround
+rustup target add wasm32-unknown-unknown
 pnpm --dir apps/dashboard install --frozen-lockfile
 pnpm --dir apps/dashboard build
 cargo install --locked --path crates/cli
 ```
 
 Para instalar apenas a CLI, rode `cargo install --locked --path crates/cli --no-default-features`
-na raiz do repositório. Essa variante dispensa as duas etapas com pnpm e
+na raiz do repositório. Essa variante dispensa o alvo WebAssembly e o pnpm e
 mantém os conectores, `watch` e MCP. Veja [compilação e pacotes](CONTRIBUTING.md#compilar-a-versão-nativa).
 
 ## Veja funcionando

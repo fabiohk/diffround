@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "pnpm build && node parity.ts",
     "test:native": "node ../../scripts/check-native.ts",
-    "check:tools": "tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --types node parity.ts ../../scripts/*.ts ../../site.ts"
+    "check:tools": "tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions --module esnext --moduleResolution bundler --target es2022 --types node *.ts ../../scripts/*.ts ../../site.ts"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^6.2.4",

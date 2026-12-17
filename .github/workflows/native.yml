@@ -36,6 +36,7 @@ jobs:
         if: matrix.edition == 'standard'
         working-directory: apps/dashboard
         run: |
+          rustup target add wasm32-unknown-unknown
           pnpm install --frozen-lockfile
           pnpm build
       - name: Compile standard binary

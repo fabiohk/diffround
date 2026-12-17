@@ -21,6 +21,7 @@ Para incluir o dashboard, use Node.js 24 e pnpm 10 (a versão exata está em
 compilar o executável. Repita os dois passos quando mudar a interface.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cd apps/dashboard
 pnpm install --frozen-lockfile
 pnpm build
@@ -38,29 +39,22 @@ A suíte de compatibilidade usa Node.js e Chromium. Aponte `CHROMIUM` para
 o executável do navegador caso ele esteja fora de `/usr/bin/chromium`.
 
 ```sh
-cargo fmt --all --check
-cargo test --locked --workspace --no-default-features
-cd apps/dashboard
-pnpm install --frozen-lockfile
+rustup target add wasm32-unknown-unknown
+pnpm --dir apps/dashboard install --frozen-lockfile
 pnpm check
+cargo test --locked --workspace --no-default-features
 pnpm test
-cd ../..
-cargo test --locked --workspace
-cargo build --locked -p diffround
-node scripts/check-native.mjs
-npm test
 ```
 
-A implementação de referência continua disponível com `node cli.mjs serve --demo`.
-Use dados fictícios para comparar as filas, sem conectar contas pessoais.
+O comando `pnpm test` compila o site, testa a página estática sem acesso
+à rede, executa os testes Rust e verifica o dashboard servido pela CLI.
+Para incluir um snapshot público local nos testes dos dois modos, defina
+`DIFFROUND_PUBLIC_SNAPSHOT` com o caminho absoluto do arquivo JSON.
 
 ## Antes de abrir o PR
 
 - Confira a suíte de testes acima.
-- **`npm run build`** depois de mudar `app.js`, `template.html`, `style.css`,
-  `feed.css`, `theme.js` ou o que entra no dashboard. O `demo.html` gerado vai
-  no commit.
-- **`npm run demo:cli`** depois de mudar a saída da CLI. As imagens em
+- Rode **`pnpm run demo:cli`** depois de mudar a saída da CLI. As imagens em
   `docs/demo/cli-*.svg` vão no commit.
 - **Sem dependências novas em runtime.** Ferramentas de desenvolvimento, como
   o Playwright, ficam fora do executável.
@@ -69,17 +63,16 @@ Use dados fictícios para comparar as filas, sem conectar contas pessoais.
 
 ## O que o CI confere
 
-- **CI** verifica as duas variantes Rust e a interface Svelte. Também testa a
-  implementação de referência no Node 22 e 24, se o `demo.html` e as imagens da CLI estão
-  em dia, e se a instalação global a partir do `npm pack` funciona.
+- **CI** verifica as duas variantes Rust, a interface Svelte, o site estático
+  e as imagens da CLI.
 - **Demos** refaz as imagens do dashboard (`docs/demo/dashboard*`) com
   Playwright e ffmpeg e, na `main`, faz o commit delas sozinho. Também roda
-  `scripts/layout-check.mjs`, que abre cada tela e janela de 1440px a 360px e
+  `scripts/layout-check.ts`, que abre cada tela e janela de 1440px a 360px e
   falha se algo sair da caixa. Não precisa gerar essas imagens à mão.
 
 Para regenerar as imagens, instale ffmpeg e Chromium, compile o dashboard
-e rode `cargo build --locked -p diffround`. Use `npm run demo:cli`,
-`npm run demo:dashboard` e `node scripts/layout-check.mjs`. Para testar o
+e rode `cargo build --locked -p diffround`. Use `pnpm run demo:cli`,
+`pnpm run demo:dashboard` e `node scripts/layout-check.ts`. Para testar o
 executável de distribuição, defina `DIFFROUND_BIN` com o caminho absoluto
 do binário compilado em modo release.
 
@@ -104,5 +97,5 @@ Mensagens curtas em inglês, no imperativo, no formato
 
 ## Publicar a demo
 
-A demo estática com dados fictícios sai de `npm run site`. Veja
+A demo estática com dados fictícios sai de `pnpm run site`. Veja
 [docs/publicar-demo.md](docs/publicar-demo.md).
