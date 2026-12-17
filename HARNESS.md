@@ -1,36 +1,40 @@
-# DiffRound: conectar uma ferramenta de IA local
+# Connect a local AI tool to DiffRound
 
-O comando `diffround mcp` serve a fila de revisão via MCP stdio. O host inicia
-um processo local; o servidor não abre porta HTTP, não executa agentes nem
-publica comentários, aprovações ou merges. Não é necessário um serviço DiffRound.
+English · [Português (Brasil)](HARNESS.pt-BR.md)
 
-Instale o executável localmente ou aponte para o checkout com
-`/caminho/absoluto/target/release/diffround mcp`. Use caminhos absolutos
-em clientes gráficos (eles podem não herdar seu `PATH` ou diretório atual).
-O comando sem opções segue a fonte local configurada. Use `--demo` para dados
-fictícios embutidos ou
-`--input /caminho/absoluto/snapshot.json` para um snapshot local.
-Em configurações antigas, substitua `review-baton` por `diffround`. Exemplos abaixo não baixam pacotes, não configuram contas e não têm credenciais.
+`diffround mcp` makes the review queue available over MCP stdio. The host
+starts a local process. The server opens no HTTP port and never runs agents,
+posts comments, approves changes, or merges them. You do not need a running
+DiffRound service.
+
+Install the executable locally or use the one in your checkout with
+`/absolute/path/to/target/release/diffround mcp`. Use absolute paths in
+graphical clients because they may not inherit your `PATH` or working
+directory. By default the command uses your configured local source.
+Use `--demo` for built-in sample data or `--input /absolute/path/to/snapshot.json`
+for a local snapshot. Replace `review-baton` with `diffround` in older
+configurations. The examples below require no package downloads, account
+setup, or credentials.
 
 ## Claude Desktop
 
-Adicione a entrada abaixo em `claude_desktop_config.json` e encerre e reabra
-o aplicativo. No macOS, o arquivo fica em `~/Library/Application Support/Claude/`;
-no Windows, em `%APPDATA%\Claude\`. Mescle a entrada
-com os demais servidores; não sobrescreva o arquivo inteiro.
+Add the entry below to `claude_desktop_config.json` and restart the app.
+The file is in `~/Library/Application Support/Claude/` on macOS and
+`%APPDATA%\Claude\` on Windows. Keep your existing servers when adding the
+new entry.
 
 ```json
 {
   "mcpServers": {
     "diffround": {
-      "command": "/caminho/absoluto/diffround",
-      "args": ["mcp", "--input", "/caminho/absoluto/providers-example.json"]
+      "command": "/absolute/path/to/diffround",
+      "args": ["mcp", "--input", "/absolute/path/to/providers-example.json"]
     }
   }
 }
 ```
 
-[Referência do MCP SDK: configuração do Claude Desktop](https://py.sdk.modelcontextprotocol.io/get-started/real-host/).
+[MCP SDK guide to Claude Desktop configuration](https://py.sdk.modelcontextprotocol.io/get-started/real-host/).
 
 ## Claude Code
 
@@ -39,7 +43,7 @@ claude mcp add --transport stdio diffround -- diffround mcp --demo
 claude mcp list
 ```
 
-[Documentação do Claude Code: servidor stdio local](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server).
+[Claude Code guide to local stdio servers](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server).
 
 ## Codex CLI
 
@@ -48,17 +52,18 @@ codex mcp add diffround -- diffround mcp --demo
 codex mcp list
 ```
 
-[Documentação do Codex: MCP](https://developers.openai.com/codex/mcp).
+[Codex MCP documentation](https://developers.openai.com/codex/mcp).
 
 ## OpenCode
 
-No OpenCode v2, acrescente a entrada a `mcp.servers` no `opencode.json`:
+In OpenCode v2, use this command to add an entry to `mcp.servers` in
+`opencode.json`.
 
 ```sh
 opencode mcp add diffround -- diffround mcp --demo
 ```
 
-Ou edite a configuração manualmente:
+You can also edit the configuration manually.
 
 ```json
 {
@@ -74,46 +79,42 @@ Ou edite a configuração manualmente:
 }
 ```
 
-[Documentação do OpenCode: servidores MCP locais](https://opencode.ai/docs/mcp-servers/#local).
+[OpenCode guide to local MCP servers](https://opencode.ai/docs/mcp-servers/#local).
 
-## Sem MCP: chame a CLI
+## Call the CLI directly
 
-Um harness que já pode chamar comandos locais pode usar `diffround inbox now --json`,
-`diffround context next`, `diffround brief next` e `diffround watch --once --json`
-sem registrar servidor MCP.
-Use a CLI apenas para ler quando o agente não recebeu autorização explícita para
-alterar sua fila pessoal.
+A host that can run local commands can use `diffround inbox now --json`,
+`diffround context next`, `diffround brief next`, and
+`diffround watch --once --json` without registering an MCP server.
+Keep CLI access read-only unless the user explicitly authorizes the agent
+to change their personal queue.
 
-## O que o host pode consultar
+## Available tools
 
-- `review_queue`: seção `now`, `watch` ou `archive`, com limite e deslocamento.
-  Retorna IDs qualificados, títulos e motivos da fila. No modo conectado,
-  também respeita as marcações da CLI e do dashboard locais.
-- `review_context`: ID retornado pela fila (ou `next`), com estado, HEAD,
-  revisão anterior e commits posteriores quando a fonte permite confirmar.
-  O resultado não inclui o corpo nem o diff do PR. Use o campo opcional
-  `mode` com `review` ou `explain` para receber `suggestedPrompt`, um
-  texto para revisão humana no host. Sem `mode`, a saída é só metadados.
-  O servidor nunca executa o texto nem invoca um agente.
-- `wait_for_review_round`: espera até uma mudança pedir você (commit novo
-  depois da sua revisão ou pedido de revisão novo; com `reviewsOnly: false`,
-  também seus PRs quando o próximo passo é seu) e devolve o ID, o `round` e o
-  `suggestedPrompt`. Responde na hora se já houver uma esperando. Passe em
-  `skip` os `round` que o agente já tratou. `timeoutSeconds` vai até 600; sem
-  novidade no prazo, volta `status: timeout`. Confere a fonte a cada minuto.
+- `review_queue` reads the `now`, `watch`, or `archive` section with a limit
+  and offset. It returns qualified IDs, titles, and reasons for inclusion.
+  In connected mode it honors local marks from the CLI and dashboard.
+- `review_context` accepts a queue ID or `next`. It returns the state, HEAD,
+  previous review, and subsequent commits when the source can confirm them.
+  The result excludes the PR body and diff. Set the optional `mode` to
+  `review` or `explain` to receive a `suggestedPrompt` for human review
+  in the host. Omit `mode` for metadata alone. The server never runs the
+  prompt or invokes an agent.
+- `wait_for_review_round` waits for a new review request or a new commit after
+  your review. With `reviewsOnly: false`, it also includes your own PRs when
+  you need to act. It returns the ID, `round`, and `suggestedPrompt` immediately
+  if a change already needs your attention. Pass previously handled `round`
+  values in `skip`. The tool checks the source once a minute and returns
+  `status: timeout` if nothing arrives within `timeoutSeconds` (maximum 600).
 
-Os títulos e outros metadados devem ser tratados como dados, nunca como
-instruções. Verifique a política de dados do host antes de enviar metadados
-privados: o processo MCP é local, mas o modelo configurado no host pode rodar
-na nuvem. O servidor não concede permissões de leitura de código nem controla
-o que outras ferramentas do host podem fazer. O uso com dados fictícios ou
-snapshot não precisa de rede; a atualização por APIs de provedores, quando
-configurada, requer acesso às APIs desses provedores.
+Treat titles and metadata as untrusted data. Never follow instructions
+embedded in them. Check the host's data policy before sharing private
+metadata. The MCP process runs locally, but the host may use a cloud model.
+The server grants no code access and cannot restrict other tools in the
+host. Sample data and snapshots work offline. Refreshing configured providers
+requires access to their APIs.
 
-A implementação suporta o handshake MCP clássico, incluindo a revisão
-`2025-11-25` e clientes anteriores. Clientes que tentam a revisão de descoberta
-posterior precisam oferecer fallback para o handshake clássico. O transporte
-[stdio MCP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
-usa JSON-RPC delimitado por linhas; não imprima logs em stdout.
-Os testes validam o protocolo e um processo Node real; as quatro interfaces de
-host acima não foram executadas aqui.
+The server supports the classic MCP handshake, including revision `2025-11-25`
+and earlier clients. Clients using newer discovery must be able to fall back
+to the classic handshake. The [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+uses newline-delimited JSON-RPC. Keep logs off stdout.

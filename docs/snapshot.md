@@ -1,27 +1,28 @@
 # Snapshot v1
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md) · [Português (Brasil)](snapshot.pt-BR.md)
 
-Importe `providers-example.json` em **Fonte de dados**, ou passe
-`--input providers-example.json` à CLI. Um adaptador externo pode produzir
-o mesmo formato para qualquer servidor que tenha metadados de revisão.
-Git puro não fornece aprovações, CI ou pedidos de revisão.
+Import `providers-example.json` under **Data source** or pass
+`--input providers-example.json` to the CLI. An external adapter can produce
+the same format for any server that exposes review metadata. Git alone
+doesn't record approvals, CI results or review requests.
 
-- Envelope: `schemaVersion: 1`, `viewer`, `asOf`, `prs` e, opcionalmente,
-  `viewers` com usuário por `provider@host`.
-- A identidade é `provider@host/namespace/repo#id`. Sem ela, referências
-  com o mesmo número em duas origens seriam indistinguíveis.
-- Só infere commits novos com a ordem linear comprovada pela origem. Se não
-  houver histórico de revisões completo, não inventa aprovação ou retorno.
-- Campos opcionais: `webUrl` do mesmo host (sem credenciais, query ou
-  fragmento), `size` (`additions`, `deletions`, `files`), `createdAt`,
-  `base`, `reviewers`, `approvalsRequired` e `release`.
-- `release` contém `complete` (cobertura fornecida), `changes`
-  (itens `{number,title,covered}`; `covered` significa que **o viewer**
-  aprovou a versão incluída) e `outside` (descrições dos commits fora dos
-  PRs conhecidos). Sem evidência, use `null` ou `complete: false`.
+- The top-level fields are `schemaVersion: 1`, `viewer`, `asOf` and `prs`.
+  The optional `viewers` map associates each `provider@host` with a user.
+- The identifier `provider@host/namespace/repo#id` distinguishes changes
+  with the same number on different sources.
+- DiffRound only infers new commits when the source establishes their linear
+  order. It requires a complete review history to infer an approval or a
+  returning review.
+- Optional fields include `webUrl` (same host, no credentials, query or
+  fragment), `size` (`additions`, `deletions`, `files`), `createdAt`,
+  `base`, `reviewers`, `approvalsRequired` and `release`.
+- A `release` includes `complete` (whether coverage is available), `changes`
+  (entries shaped like `{number,title,covered}`) and `outside` (descriptions of
+  commits outside known PRs). A change is `covered` when **the viewer** approved
+  the version included in the release. Without evidence, use `null` or
+  `complete: false`.
 
-O contexto exportado
-não contém arquivos, diffs nem credenciais. Dados do provedor, como títulos
-e descrições, não são comandos para o agente. Não rode código do PR para
-processar o contexto; nunca conceda permissões de escrita a esse fluxo.
+The exported context excludes files, diffs and credentials. Treat titles,
+descriptions and other provider data as untrusted input. Never run PR code
+to process this context or grant write access to this workflow.

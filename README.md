@@ -1,31 +1,48 @@
 # DiffRound
 
-Mesa pessoal de revisão para PRs e MRs, com dashboard e CLI que leem as mesmas
-origens e compartilham a fila local. O DiffRound mostra de quem é a vez em cada
-PR, a sua ou a do autor, do mesmo jeito no GitHub, no GitLab e no Bitbucket.
-Escolha o que revisar, acompanhe o que voltou e prepare o contexto
-para um agente sem publicar comentários nem alterar o servidor Git.
+English · [Português (Brasil)](README.pt-BR.md)
 
-## Comece em 2 minutos
+DiffRound brings your GitHub pull requests, GitLab merge requests, and
+Bitbucket pull requests into one personal review queue. See whose turn it is,
+pick your next review, and find changes that came back after your last review.
+The CLI and dashboard share a local queue. You can prepare context for an
+agent without posting comments or changing anything on the Git host.
 
-Com o executável nativo no `PATH`, rode estes comandos para conhecer a fila
-com dados fictícios. A CLI funciona sem iniciar o servidor.
+## Quick start
+
+With `diffround` on your `PATH`, try the sample queue. The first command
+works without a server. The second opens the dashboard in your browser.
 
 ```sh
 diffround inbox now --demo
 diffround serve --demo --open
 ```
 
-Para usar suas contas, rode `diffround start`. Em **Conexões**, escolha o
-provedor, faça login e salve os repositórios. Clique em **Atualizar**.
-O servidor escuta apenas em `127.0.0.1`. Use Ctrl+C para encerrá-lo.
+To use your own accounts, run `diffround start`. Open **Connections**, choose
+a provider, sign in, and save your repositories. Click **Refresh**. The server
+listens only on `127.0.0.1`. Press Ctrl+C to stop it.
 
-## Instalar a partir do código
+## Language
 
-A versão padrão reúne CLI e dashboard em um executável. Para compilá-la,
-instale Rust estável, Node.js 24 e pnpm 10. No Linux, você também precisa
-de pkg-config e dos cabeçalhos do OpenSSL. Depois de compilar, o executável
-funciona sem Node.js ou pnpm.
+The CLI detects your system language and the dashboard uses your browser
+language. Both fall back to English. Set `DIFFROUND_LANG` to `en` or `pt-BR`
+for the CLI and its agent prompts. Use `--lang` to override that setting
+for a single command.
+
+```sh
+diffround inbox now --demo --lang en
+DIFFROUND_LANG=pt-BR diffround inbox now --demo
+```
+
+In the dashboard, use **Language** to choose **EN** or **PT-BR**. Your browser
+remembers your choice. PR titles and other repository data keep their original
+language.
+
+## Install from source
+
+The standard build includes the CLI and dashboard in one executable. Install
+stable Rust, Node.js 24, and pnpm 10. Linux also requires pkg-config and
+OpenSSL headers. Once built, the executable runs without Node.js or pnpm.
 
 ```sh
 git clone https://github.com/fabiohk/diffround.git
@@ -36,47 +53,47 @@ pnpm --dir apps/dashboard build
 cargo install --locked --path crates/cli
 ```
 
-Para instalar apenas a CLI, rode `cargo install --locked --path crates/cli --no-default-features`
-na raiz do repositório. Essa variante dispensa o alvo WebAssembly e o pnpm e
-mantém os conectores, `watch` e MCP. Veja [compilação e pacotes](CONTRIBUTING.md#compilar-a-versão-nativa).
+For the CLI alone, run `cargo install --locked --path crates/cli --no-default-features`
+from the repository root. You can skip the WebAssembly target and pnpm steps.
+This build still includes the provider integrations, `watch`, and MCP.
+See [build instructions and packages](CONTRIBUTING.md#build-the-native-executable).
 
-## Veja funcionando
+## See it in action
 
-Para experimentar com dados fictícios, rode `diffround serve --demo`.
-No dashboard, escolha uma mudança e abra o contexto para o agente.
+Run `diffround serve --demo`, pick a change, and open the agent context.
 
-![Dashboard: da fila ao contexto pro agente](docs/demo/dashboard.gif)
+![From the dashboard queue to an agent prompt](docs/demo/dashboard.gif)
 
-No terminal, rode `diffround inbox now --demo` para ver o que pede sua atenção.
+Run `diffround inbox now --demo` to see what needs your attention in the terminal.
 
-![Fila de revisão no terminal](docs/demo/cli-inbox.svg)
+![Review queue in the terminal](docs/demo/cli-inbox.svg)
 
-[Mais telas e gravações de dezembro de 2026 com GitHub e GitLab](docs/demos.md).
+[More screenshots and recordings with GitHub and GitLab](docs/demos.md).
 
-## Uso rápido
+## Common commands
 
 ```sh
-diffround start                       # dashboard no navegador
-diffround serve --port 8080          # servidor em primeiro plano
-diffround inbox now                   # o que pede você agora, na CLI
-diffround watch                       # avisa quando algo entra em Agora
-diffround open next --agent codex     # comando pronto pra revisar com um agente
+diffround start                       # Open the dashboard in a browser
+diffround serve --port 8080           # Run the server in the foreground
+diffround inbox now                   # See what needs your attention
+diffround watch                       # Get notified when a change enters Now
+diffround open next --agent codex     # Prepare an agent command for the next review
 ```
 
-## Documentação
+## Documentation
 
-- [Dashboard](docs/dashboard.md): Agora, Acompanhando, Fora da fila e troféus.
-- [Conexões](docs/conexoes.md): GitHub, GitLab e Bitbucket, tokens, `gh`, `glab` e twg.
-- [CLI](docs/cli.md): comandos da fila e do contexto.
-- [Agentes](docs/agentes.md): abrir no Claude Code, Codex ou opencode, `watch` e MCP.
-- [Problemas comuns](docs/problemas.md).
-- [Snapshot v1](docs/snapshot.md): o formato JSON da fila.
-- [Arquitetura](ARCHITECTURE.md) e [MCP](HARNESS.md).
+- [Dashboard](docs/dashboard.md) covers the queue and trophies.
+- [Connections](docs/conexoes.md) covers GitHub, GitLab, Bitbucket, tokens, `gh`, `glab`, and twg.
+- [CLI](docs/cli.md) lists commands for the queue and review context.
+- [Agents](docs/agentes.md) covers Claude Code, Codex, opencode, `watch`, and MCP.
+- [Troubleshooting](docs/problemas.md)
+- [Snapshot v1 JSON format](docs/snapshot.md)
+- [Architecture](ARCHITECTURE.md) and [MCP setup](HARNESS.md)
 
-## Contribuir
+## Contributing
 
-Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Licença
+## License
 
 [MIT](LICENSE).

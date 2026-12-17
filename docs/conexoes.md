@@ -1,80 +1,86 @@
-# Conectar uma vez, usar na CLI e no dashboard
+# Connect once for the CLI and dashboard
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md) · [Português (Brasil)](conexoes.pt-BR.md)
 
-Instale como em [Comece em 2 minutos](../README.md#comece-em-2-minutos). No checkout, também é possível usar `./target/release/diffround` após compilar.
+Follow the [quick start](../README.md#quick-start) to install DiffRound.
+If you built it from source, you can also run `./target/release/diffround`
+from the repository root.
 
-## Pelo dashboard
+## From the dashboard
 
-1. Rode `diffround start`, que abre o dashboard no navegador. `diffround serve`
-   faz o mesmo sem abrir o navegador.
-2. Em **Conexões**, entre no provedor:
-   - **GitHub**: clique em **Entrar com GitHub**, abra github.com/login/device,
-     digite o código que aparece e aprove. Sem criar token nenhum.
-   - **Qualquer provedor**: cole um token de leitura e clique em
-     **Testar e entrar**. O DiffRound pergunta ao provedor de quem é o token
-     e só salva se ele for aceito.
-3. Digite até cinco repositórios por provedor, um por linha, ou escolha
-   sugestões com base nos seus PRs. Clique em **Salvar repositórios**,
-   feche a janela e clique em **Atualizar**.
-4. Por padrão, a fila conectada atualiza a cada dois minutos com a aba
-   visível e sem diálogo aberto. Desative em **Fonte de dados**.
+1. Run `diffround start` to open the dashboard in your browser. Use
+   `diffround serve` to print the URL without opening the browser.
+2. Open **Connections** and choose a provider. For GitHub, select
+   **Sign in with GitHub** if available, visit
+   [github.com/login/device](https://github.com/login/device), enter the
+   displayed code and authorize the app. You don't need to create a token.
+   For any provider, you can paste a token with read access and select
+   **Test and sign in**. DiffRound checks the token's owner with the provider
+   and saves the token only after successful verification.
+3. Enter up to five repositories per provider, one per line, or use
+   **Discover repositories** to find suggestions based on your PRs. Select
+   **Save repositories**, close the dialog and select **Refresh**.
+4. The connected queue refreshes every two minutes while the tab is visible
+   and no dialog is open. Turn off automatic refresh under **Data source**.
 
-| Provedor | Onde criar o token | Permissão |
+| Provider | Where to create a token | Permissions |
 | --- | --- | --- |
-| GitHub | [Tokens classic](https://github.com/settings/tokens/new?scopes=repo&description=DiffRound) | `repo`. Um token fine-grained com leitura em Pull requests, Contents e Commit statuses também serve, mas o GitHub não deixa esse tipo de token ler os checks, então o CI dos seus PRs aparece como desconhecido. |
+| GitHub | [Classic tokens](https://github.com/settings/tokens/new?scopes=repo&description=DiffRound) | `repo`. You can also use a fine-grained token with read access to Pull requests, Contents and Commit statuses. Check results may be unavailable and CI may appear as unknown. |
 | GitLab | [Access tokens](https://gitlab.com/-/user_settings/personal_access_tokens?name=DiffRound&scopes=read_api) | `read_api` |
-| Bitbucket | [Tokens de API da Atlassian](https://id.atlassian.com/manage-profile/security/api-tokens) | `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`, com o e-mail da conta Atlassian |
+| Bitbucket | [Atlassian API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) | `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` and `read:pullrequest:bitbucket`, with your Atlassian account email |
 
-O token fica só neste computador, em `credentials.json` no perfil local
-(legível só por você), e o navegador nunca recebe um token de volta.
-**Sair da conta** apaga o token salvo; `diffround logout github` faz o
-mesmo pelo terminal. Um token no terminal (variável de ambiente) sempre tem
-prioridade sobre o salvo, e a CLI usa os tokens salvos pelo dashboard.
+DiffRound saves the token in `credentials.json` in your local profile.
+Restrict access to your account. The server never returns tokens to the
+browser. **Sign out** removes a saved token, as does `diffround logout github`
+for GitHub. Both the CLI and the dashboard use saved credentials. An
+environment variable takes precedence over a saved token.
 
-Sem token, o DiffRound usa o login das CLIs oficiais: `gh auth login` no GitHub
-e [`glab auth login`](https://docs.gitlab.com/cli/auth/login/) no GitLab. Com o
-glab, tanto o login pelo navegador (OAuth) quanto um token pessoal servem; o
-DiffRound pede o token ao glab a cada leitura, então um login OAuth renovado
-pelo glab continua valendo com o dashboard aberto.
-No Bitbucket, o DiffRound também aceita o token de API configurado para o
-[twg](https://atlassian.github.io/twg-cli/), a CLI da Atlassian: as variáveis
-`TWG_BBC_TOKEN` e `TWG_USER` (o e-mail da conta). O login do twg pelo navegador
-não dá acesso ao Bitbucket, e o token precisa das mesmas quatro permissões de
-leitura da tabela acima.
+Without an explicit or saved token, DiffRound tries your existing CLI login.
+Use `gh auth login` for GitHub or
+[`glab auth login`](https://docs.gitlab.com/cli/auth/login/) for GitLab.
+You can sign in to glab with browser OAuth or a personal token. DiffRound
+requests the token from glab on each read, so a refreshed login works while
+the dashboard stays open.
 
-### Entrar com GitHub
+For Bitbucket, DiffRound also accepts an API token configured for
+[twg](https://atlassian.github.io/twg-cli/), Atlassian's CLI. Set
+`TWG_BBC_TOKEN` and `TWG_USER` (your account email). The token needs all four
+read permissions above. Browser sign-in to twg doesn't grant Bitbucket access.
 
-O botão usa o [device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
-de um app OAuth do GitHub, com o escopo `repo`. Ele precisa só do client ID
-do app, que é público; não existe client secret e nenhum servidor além do
-seu computador. O código do aparelho e o token ficam no processo local, e a
-página só vê o código que você digita no GitHub.
+### Sign in with GitHub
 
-O botão aparece quando há um client ID. Para usar o seu próprio app:
+This button uses GitHub's
+[device flow](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow)
+with the `repo` scope. It requires an OAuth app's public client ID.
+No client secret or additional DiffRound server is required. The device
+code and token stay in the local process. The page sees only the user code
+you enter on GitHub.
 
-1. No GitHub, abra **Settings > Developer settings > OAuth Apps > New OAuth App**.
-2. Preencha nome e homepage (qualquer endereço seu), marque
-   **Enable Device Flow** e salve.
-3. Rode o dashboard com o client ID:
+The button appears when a client ID is available. To use your own app, follow
+these steps.
+
+1. In GitHub, open **Settings > Developer settings > OAuth Apps > New OAuth App**.
+2. Enter a name and a homepage URL you control, select **Enable Device Flow**
+   and save.
+3. Start the dashboard with the app's client ID.
 
 ```sh
 DIFFROUND_GITHUB_CLIENT_ID=Ov23li... diffround serve
 ```
 
-## Pelo terminal
+## From the terminal
 
 ```sh
-# GitHub: aproveite o login local do GitHub CLI.
+# Reuse your GitHub CLI login.
 gh auth login --hostname github.com
-diffround discover github          # onde você tem PRs abertos ou pedidos de revisão
-diffround connect github dono/repo
+diffround discover github          # find your PRs and review requests
+diffround connect github owner/repo
 
-# GitLab: aproveite o login local do glab.
+# Reuse your glab login.
 glab auth login --hostname gitlab.com
-diffround connect gitlab grupo/projeto
+diffround connect gitlab group/project
 
-# Bitbucket: carregue as credenciais no ambiente local primeiro.
+# Load Bitbucket credentials into your local environment first.
 diffround connect bitbucket workspace/repo
 
 diffround connections --check
@@ -82,49 +88,52 @@ diffround inbox now
 diffround serve
 ```
 
-`diffround discover` faz a mesma busca na CLI e não salva nada. No GitHub ela usa
-a busca de PRs (`author:@me` e `review-requested:@me`); no GitLab, seus MRs e os
-que pedem sua revisão; no Bitbucket, só os PRs que você abriu em cada workspace, porque a API não
-tem busca por pedidos de revisão.
+`diffround discover` finds repositories without saving anything. On GitHub,
+it searches for PRs with `author:@me` and `review-requested:@me`. On GitLab,
+it checks MRs you opened or need to review. On Bitbucket, it checks PRs
+you opened in each workspace because the API lacks review request search.
 
-`connect` verifica leitura **antes** de trocar os repositórios daquele provedor.
-Passe até cinco repositórios no mesmo comando; repetir o comando substitui a lista
-da origem. `diffround disconnect bitbucket` tira apenas o provedor do perfil
-local. O app guarda a seleção, e os tokens colados no dashboard, em `$XDG_CONFIG_HOME/diffround`
-ou `~/.config/diffround` no Unix, `%APPDATA%/diffround` no Windows.
-É possível escolher um diretório com `DIFFROUND_CONFIG_DIR` absoluto.
-Um perfil antigo em `review-baton` continua sendo usado enquanto não existir
-a pasta `diffround`, e as variáveis `REVIEWBATON_*` valem quando a
-equivalente `DIFFROUND_*` não estiver definida.
+`connect` verifies read access **before** replacing the repository list for
+a provider. Pass up to five repositories together. Running the command again
+replaces the previous selection. `diffround disconnect bitbucket` removes the
+Bitbucket selection from your local profile and keeps the saved token.
+
+DiffRound stores selections and dashboard credentials in
+`$XDG_CONFIG_HOME/diffround` or `~/.config/diffround` on Unix, and in
+`%APPDATA%/diffround` on Windows. Override the directory with an absolute
+path in `DIFFROUND_CONFIG_DIR`. An existing `review-baton` profile remains
+active until the `diffround` directory exists. Provider settings also accept
+`REVIEWBATON_*` variables when the corresponding `DIFFROUND_*` variable is unset.
 
 ```sh
-diffround inbox take next           # o dashboard mostra em Acompanhando
+diffround inbox take next           # moves the item to Watching
 diffround inbox watch --json
-# Flags explícitas substituem o perfil só para este comando:
-diffround serve --github octocat/Hello-World --public --viewer SEU_LOGIN --limit 3
+# Override the profile for one command.
+diffround serve --github octocat/Hello-World --public --viewer YOUR_LOGIN --limit 3
 ```
 
-`serve` imprime o endereço local. Clique em **Atualizar** após mudar a
-configuração pelo terminal. Ao passar provedores diretamente na linha de
-comando, a seleção explícita substitui o perfil e a edição das conexões fica
-indisponível. Para trabalhar offline, abra um snapshot v1 em **Fonte de dados**
-ou use `--input arquivo.json` na CLI.
+`serve` prints the local URL. Select **Refresh** after changing settings in
+the terminal. Passing providers on the command line overrides your profile
+and disables connection editing for that session. To work offline, open a
+v1 snapshot under **Data source** or use `--input file.json` in the CLI.
 
-| Origem | Credencial local | O que a fila consegue provar |
+## Provider evidence
+
+| Source | Local credentials | What the queue can verify |
 | --- | --- | --- |
-| GitHub.com | Login no [GitHub CLI](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) ou `DIFFROUND_GITHUB_TOKEN` com acesso de leitura aos repositórios escolhidos | Pedido de revisão, reviews (comentário, aprovação, pedido de mudanças) com o commit revisado, e commits novos desde a sua revisão quando a cadeia de commits prova. Nos seus PRs, também CI e conflito com a base. |
-| GitLab.com | `glab auth login` ou `DIFFROUND_GITLAB_TOKEN` com [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | O mesmo que no GitHub. Comentários e as notas de aprovação e de pedido de mudanças viram reviews, ligadas à versão do MR daquele momento. Um revisor que volta a "não revisado" conta como pedido de revisão de novo. Nos seus MRs, a pipeline do commit atual e o estado de merge, que só acrescenta bloqueios (conflito, pedido de mudanças). |
-| Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` + `DIFFROUND_BITBUCKET_TOKEN` ([token de API Atlassian](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/): `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` e `read:pullrequest:bitbucket`), ou token OAuth de usuário no mesmo campo sem e-mail | O mesmo que no GitHub, pela atividade do PR: comentários, aprovações e pedidos de mudanças, ligados ao push daquele momento. Nos seus PRs, os builds do commit atual. O Bitbucket não tem como pedir revisão de novo, então só commits novos trazem o PR de volta. |
+| GitHub.com | [GitHub CLI login](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) or `DIFFROUND_GITHUB_TOKEN` with read access to the selected repositories | Review requests, reviews (comments, approvals and change requests) tied to a commit, and new commits when ancestry proves their order. For your PRs, CI and base conflicts. |
+| GitLab.com | `glab auth login` or `DIFFROUND_GITLAB_TOKEN` with [`read_api`](https://docs.gitlab.com/security/tokens/access_token_scopes/) | Comments, approvals and change requests tied to the MR version at the time. A reviewer returning to an unreviewed state counts as a new request. For your MRs, the current commit's pipeline and merge blockers such as conflicts or change requests. |
+| Bitbucket Cloud | `DIFFROUND_BITBUCKET_EMAIL` and `DIFFROUND_BITBUCKET_TOKEN` with the four [Atlassian API token](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/) permissions above, or a user OAuth token without an email | Comments, approvals and change requests tied to a push. For your PRs, builds on the current commit. Only new commits bring a PR back for review. |
 
-Para um teste público de GitLab, use seu login em `--viewer`; para
-Bitbucket, use o UUID da conta, com ou sem chaves. As variáveis de token
-pertencem ao terminal/gerenciador de segredos, nunca à URL, à página, ao
-snapshot ou ao repositório. O serviço escuta apenas `127.0.0.1`.
-Quando consulta mais de uma origem, uma falha mantém a última fila
-em vez de omitir silenciosamente o provedor. A primeira leitura mostra o
-erro. O cache de 30 segundos é só em memória e vale só para a
-atualização automática: o botão Atualizar sempre lê as origens de novo.
+For public reads, supply one provider and `--viewer`. Use your GitHub or
+GitLab login, or your Bitbucket account UUID with or without braces.
+Keep token variables in your shell or secret manager. Never put them in URLs,
+pages, snapshots or the repository. The server listens only on `127.0.0.1`.
 
-**A demo hospedada continua fictícia.** O modo conectado está no dashboard
-local. Instalação multiusuário no navegador e suporte a GitLab self-managed,
-GitHub Enterprise Server e Bitbucket Data Center são trabalhos futuros.
+If a source fails during refresh, the dashboard keeps the previous queue
+intact. On the first read, check the terminal for errors.
+
+The hosted demo always uses fictional data. Use the local dashboard for
+connected accounts. Shared multi-user browser installations, self-managed
+GitLab, GitHub Enterprise Server and Bitbucket Data Center are currently
+unsupported.

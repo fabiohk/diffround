@@ -1,21 +1,30 @@
-# Publicar a demo
+# Publish the demo
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md) · [Português (Brasil)](publicar-demo.pt-BR.md)
 
-A demo pública é só a página com dados fictícios: não lê PRs, não recebe
-tokens e não acessa a rede. Use Rust estável, Node.js 24 e pnpm 10. Rode
-`rustup target add wasm32-unknown-unknown` e instale as dependências com
-`pnpm --dir apps/dashboard install --frozen-lockfile`. `pnpm run site` gera a pasta `site/` com dois
-arquivos, `index.html` e `_headers`, que permite executar o módulo WebAssembly
-e bloqueia conexões externas. Nada mais do repositório vai para o site.
+The public demo runs in the browser with fictional data. It never fetches
+PRs, accepts tokens or makes network requests. Build it with stable Rust,
+Node.js 24 and pnpm 10.
 
-No Cloudflare Pages (grátis, aceita repositório privado):
+```sh
+rustup target add wasm32-unknown-unknown
+pnpm --dir apps/dashboard install --frozen-lockfile
+pnpm run site
+```
 
-1. Em **Workers & Pages > Create > Pages > Connect to Git**, escolha o
-   repositório. O Cloudflare pede acesso a ele pelo app do GitHub.
-2. Use **Build command** `rustup target add wasm32-unknown-unknown && pnpm --dir apps/dashboard install --frozen-lockfile && pnpm run site`, **Build output directory** `site` e
-   a variável `NODE_VERSION` = `24`.
-3. Salve. Cada push na `main` publica a demo de novo.
+Publish only the generated `site/` directory. It contains `index.html` and
+`_headers`. The headers allow the embedded WebAssembly module to run and
+block external connections.
 
-O mesmo `site/` serve em qualquer hospedagem estática que leia `_headers`,
-como a Netlify.
+## Deploy to Cloudflare Pages
+
+Cloudflare Pages supports private repositories on its free plan.
+
+1. Go to **Workers & Pages > Create > Pages > Connect to Git**. Select your
+   repository and grant the Cloudflare GitHub app access.
+2. Set **Build command** to `rustup target add wasm32-unknown-unknown && pnpm --dir apps/dashboard install --frozen-lockfile && pnpm run site`,
+   **Build output directory** to `site` and `NODE_VERSION` to `24`.
+3. Save your settings. Each push to `main` redeploys the demo.
+
+The same `site/` directory works on any static host that reads `_headers`,
+including Netlify.

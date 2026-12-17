@@ -1,73 +1,72 @@
-# Agentes e instruções
+# Agents and prompts
 
-[← Voltar ao README](../README.md)
+[← Back to the README](../README.md) · [Português (Brasil)](agentes.pt-BR.md)
 
-A CLI funciona por conta própria. `diffround brief next` sugere uma instrução
-de revisão; `diffround explain next` usa o modo de entendimento. No dashboard
-conectado, **Prompts** permite personalizar as duas instruções. A CLI também
-pode gravar a orientação de um arquivo de texto local:
+The CLI works on its own. Run `diffround brief next` to prepare a review
+prompt or `diffround explain next` to ask for an explanation. Use **Prompts**
+in the connected dashboard to customize either prompt. You can also load
+instructions from a local text file.
 
 ```sh
-diffround prompt set review --file orientacoes.txt
+diffround prompt set review --file instructions.txt
 diffround prompt show review
 diffround prompt reset review
 diffround mcp
 ```
 
-## Abrir no agente
+## Open in an agent
 
-Em **Contexto pro agente**, informe uma vez a pasta local do repositório (fica
-só neste navegador) e escolha o agente:
+In **Agent context**, enter the local repository path and choose an agent.
+The dashboard remembers the path in this browser.
 
-| Agente | Como abre |
+| Agent | Launch options |
 | --- | --- |
-| Claude Code | Link `claude-cli://open` com a pasta e a instrução, ou o comando `claude --permission-mode plan`. |
-| Claude Desktop | Link `claude://code/new` com a pasta e a instrução. O app pede confirmação da pasta. |
-| Codex | **Abrir** abre um terminal com `codex -s read-only -a on-request` na pasta. **Abrir Codex** usa o link `codex://new` do app do Codex. Ou copie o comando. |
-| opencode | **Abrir** abre um terminal com `opencode --agent plan --prompt` na pasta. Ou copie o comando. |
+| Claude Code | Open `claude-cli://open` with the path and prompt, or copy the `claude --permission-mode plan` command. |
+| Claude Desktop | Open `claude://code/new` with the path and prompt. The app asks you to confirm the folder. |
+| Codex | Run `codex -s read-only -a on-request` in a local terminal, copy the command or use **Open Codex** to open `codex://new` in the Codex app. |
+| opencode | Run `opencode --agent plan --prompt` in a local terminal or copy the command. |
 
-O terminal é aberto pelo `diffround start` no próprio computador (macOS e
-Linux; no Windows, use o comando). A instrução e a pasta vão por arquivos
-temporários que só você lê, apagados quando o terminal abre, e nada do PR passa
-pelo shell como comando. Para iniciar o agente, abra **Contexto pro agente**,
-escolha o agente e a pasta, confira a instrução e clique em **Abrir no terminal**.
-Marcar a revisão na fila é uma ação independente.
+In the connected dashboard, check the folder and prompt before choosing
+**Open in terminal**. On macOS and Linux, the local server launches the
+terminal on your computer. On Windows, copy the command. Temporary files
+readable only by your account carry the prompt and folder. DiffRound removes
+them as the terminal opens. The shell never treats PR content as a command.
+Starting a review in the queue is a separate action.
 
-Os links só preenchem a instrução: você confere e envia no app. O link do
-Claude Code passa a funcionar depois que você usou `claude` no terminal pelo
-menos uma vez, e aceita instruções de até 5.000 caracteres; acima disso, use o
-comando. Sem pasta, o Claude Code abre o último clone do repositório do
-GitHub em que você usou `claude`.
+App links fill in the prompt for you to review and send. To enable Claude Code
+links, run `claude` in a terminal at least once. Use the command for prompts
+over 5,000 characters. Without a folder, Claude Code opens the most recent
+clone of the GitHub repository where you used `claude`.
 
-Pela CLI, o mesmo:
+To get launch options in the terminal, run either command below.
 
 ```sh
 diffround open next --agent claude-code --dir ~/code/api
 diffround open atlas/api#83 --explain --json
 ```
 
-Sem `--agent`, `open` mostra os quatro. Nada é executado: a CLI só imprime o
-link e o comando.
+Omit `--agent` to list all four agents. The CLI prints the available links
+and commands without executing them.
 
-## Esperar a próxima rodada
+## Wait for the next round
 
-`diffround watch` fica de olho nas origens conectadas e avisa quando algo
-entra em **Agora**: um PR que voltou com commit novo, um pedido de revisão novo
-ou um PR seu que precisa de você. Cada mudança aparece uma vez por commit.
+`diffround watch` monitors connected sources and reports each change once
+per commit when it enters **Now**. This can be a returning PR with a new
+commit, a new review request or one of your own PRs that needs your attention.
 
 ```sh
-diffround watch                      # mostra o que já espera e avisa as próximas
-diffround watch --new --interval 5m  # só o que chegar daqui pra frente
+diffround watch                      # include changes already waiting
+diffround watch --new --interval 5m  # only report changes that arrive later
 diffround watch --once --reviews --json --timeout 30m
 ```
 
-Com `--once`, o comando termina na primeira rodada, o que serve pra um agente:
-peça pra ele rodar `diffround watch --once --reviews --json`, revisar o que
-voltar seguindo o campo `brief` e marcar com `diffround inbox take <id>`, como
-o **Pegar próximo** do dashboard. Sem novidade até o `--timeout`, sai com
-código 2. Pelo MCP, a ferramenta `wait_for_review_round` faz o mesmo.
+With `--once`, the command exits after the first round. For an agent workflow,
+ask the agent to run `diffround watch --once --reviews --json`, review the
+result using the `brief` field and mark it locally with
+`diffround inbox take <id>`. If the timeout expires first, the command exits
+with code 2. The MCP tool `wait_for_review_round` provides the same behavior.
 
-O [MCP opcional](../HARNESS.md) usa stdio, sem porta extra: Claude Desktop, Claude
-Code, Codex e OpenCode podem consultar fila e contexto. O servidor não executa
-agentes nem envia alterações aos provedores. Modelos usados pelo harness
-podem rodar na nuvem; selecione o que compartilhar de repos privados.
+The [optional MCP server](../HARNESS.md) uses stdio without opening another
+port. Claude Desktop, Claude Code, Codex and OpenCode can read the queue and
+context. The server never launches agents or writes to providers. Your agent
+may use cloud models, so choose which private repository data to share.
