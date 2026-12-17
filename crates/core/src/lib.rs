@@ -2,15 +2,19 @@
 use chrono::DateTime;
 use serde::Deserialize;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 pub struct Snapshot {
+    #[serde(default, rename = "asOf")]
+    pub as_of: String,
     pub viewer: String,
     pub prs: Vec<Change>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
     pub instance: String,
     pub repo: String,
     pub number: u64,
@@ -30,7 +34,7 @@ pub struct Change {
     pub created_at: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub by: String,
@@ -203,3 +207,4 @@ pub fn queue<'a>(data: &'a Snapshot, f: &Filters) -> Result<Vec<Row<'a>>, &'stat
     });
     Ok(rows)
 }
+pub mod snapshot;

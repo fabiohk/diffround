@@ -1,0 +1,716 @@
+{
+  "viewer": "dev-demo",
+  "asOf": "2026-12-08T12:00:00Z",
+  "prs": [
+    {
+      "number": 84,
+      "repo": "atlas/api",
+      "stack": "TypeScript",
+      "title": "Separar notificações de confirmação",
+      "author": "lia",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-03T12:00:00.000Z",
+      "size": {
+        "additions": 82,
+        "deletions": 21,
+        "files": 5
+      },
+      "createdAt": "2026-12-03T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "checks",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "bot",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "reviewers": [
+        "dev-demo"
+      ],
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "84"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 17,
+      "repo": "atlas/infra",
+      "stack": "Terraform",
+      "title": "Alertas para atraso na fila",
+      "author": "caio",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "pending",
+      "readyAt": "2026-12-05T12:00:00.000Z",
+      "size": {
+        "additions": 29,
+        "deletions": 4,
+        "files": 3
+      },
+      "createdAt": "2026-12-05T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "gitlab",
+        "host": "gitlab.example.invalid",
+        "project": "atlas/infra",
+        "id": "17"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 51,
+      "repo": "atlas/web",
+      "stack": "TypeScript",
+      "title": "Estado vazio para lista de pedidos",
+      "author": "bia",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-07T12:00:00.000Z",
+      "size": {
+        "additions": 26,
+        "deletions": 12,
+        "files": 2
+      },
+      "createdAt": "2026-12-07T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [],
+      "reviewsComplete": true,
+      "reviewers": [
+        "dev-demo"
+      ],
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/web",
+        "id": "51"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 83,
+      "repo": "atlas/api",
+      "stack": "TypeScript",
+      "title": "Reprocessar eventos com idempotência",
+      "author": "rui",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-04T12:00:00.000Z",
+      "size": {
+        "additions": 122,
+        "deletions": 32,
+        "files": 7
+      },
+      "createdAt": "2026-12-04T11:00:00.000Z",
+      "head": "c",
+      "linearCommits": [
+        "a",
+        "b",
+        "c"
+      ],
+      "reviews": [
+        {
+          "by": "dev-demo",
+          "state": "COMMENTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        },
+        {
+          "by": "lia",
+          "state": "APPROVED",
+          "commit": "c",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "83"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 49,
+      "repo": "atlas/web",
+      "stack": "TypeScript",
+      "title": "Incluir etapa de revisão no formulário",
+      "author": "sami",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "failed",
+      "readyAt": "2026-12-06T12:00:00.000Z",
+      "size": {
+        "additions": 24,
+        "deletions": 10,
+        "files": 5
+      },
+      "createdAt": "2026-12-06T11:00:00.000Z",
+      "head": "b",
+      "linearCommits": [
+        "a",
+        "b"
+      ],
+      "reviews": [
+        {
+          "by": "dev-demo",
+          "state": "CHANGES_REQUESTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/web",
+        "id": "49"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 16,
+      "repo": "atlas/infra",
+      "stack": "Terraform",
+      "title": "Reduzir retenção de logs de teste",
+      "author": "caio",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-02T12:00:00.000Z",
+      "size": {
+        "additions": 28,
+        "deletions": 3,
+        "files": 2
+      },
+      "createdAt": "2026-12-02T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "dev-demo",
+          "state": "CHANGES_REQUESTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "gitlab",
+        "host": "gitlab.example.invalid",
+        "project": "atlas/infra",
+        "id": "16"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 50,
+      "repo": "atlas/web",
+      "stack": "TypeScript",
+      "title": "Separar temas por estação",
+      "author": "sami",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": true,
+      "ci": "passed",
+      "readyAt": "2026-12-07T12:00:00.000Z",
+      "size": {
+        "additions": 25,
+        "deletions": 11,
+        "files": 1
+      },
+      "createdAt": "2026-12-07T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/web",
+        "id": "50"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 82,
+      "repo": "atlas/api",
+      "stack": "TypeScript",
+      "title": "Normalizar eventos recebidos",
+      "author": "sami",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-04T12:00:00.000Z",
+      "size": {
+        "additions": 20,
+        "deletions": 4,
+        "files": 3
+      },
+      "createdAt": "2026-12-04T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "rui",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "82"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 79,
+      "repo": "atlas/api",
+      "stack": "TypeScript",
+      "title": "Expirar sessões inativas",
+      "author": "lia",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-26T12:00:00.000Z",
+      "size": {
+        "additions": 65,
+        "deletions": 13,
+        "files": 4
+      },
+      "createdAt": "2026-11-26T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "bia",
+          "state": "COMMENTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "reviewers": [
+        "dev-demo"
+      ],
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "79"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 43,
+      "repo": "atlas/web",
+      "stack": "TypeScript",
+      "title": "Carregar novas permissões sem recarregar a página",
+      "author": "rui",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-23T12:00:00.000Z",
+      "size": {
+        "additions": 242,
+        "deletions": 76,
+        "files": 10
+      },
+      "createdAt": "2026-11-23T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "bia",
+          "state": "COMMENTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "reviewers": [
+        "dev-demo"
+      ],
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/web",
+        "id": "43"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 14,
+      "repo": "atlas/infra",
+      "stack": "Terraform",
+      "title": "Definir limites do job de limpeza",
+      "author": "bia",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-30T12:00:00.000Z",
+      "size": {
+        "additions": 26,
+        "deletions": 1,
+        "files": 5
+      },
+      "createdAt": "2026-11-30T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "dev-demo",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-01T16:00:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/infra",
+        "id": "14"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 63,
+      "repo": "atlas/api",
+      "stack": "Go",
+      "title": "Carregar histórico de exportações por página",
+      "author": "lia",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "MERGED",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-18T12:00:00.000Z",
+      "size": {
+        "additions": 38,
+        "deletions": 11,
+        "files": 4
+      },
+      "createdAt": "2026-11-18T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "dev-demo",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-11-21T16:00:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "63"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 86,
+      "repo": "atlas/api",
+      "stack": "Go",
+      "title": "Gerar CSV de conciliação por período",
+      "author": "dev-demo",
+      "approvalsRequired": 1,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-12-06T12:00:00.000Z",
+      "size": {
+        "additions": 24,
+        "deletions": 8,
+        "files": 2
+      },
+      "createdAt": "2026-12-06T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "bia",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "86"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 47,
+      "repo": "atlas/web",
+      "stack": "TypeScript",
+      "title": "Salvar filtros de conciliação",
+      "author": "dev-demo",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-29T12:00:00.000Z",
+      "size": {
+        "additions": 22,
+        "deletions": 8,
+        "files": 3
+      },
+      "createdAt": "2026-11-29T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "rui",
+          "state": "CHANGES_REQUESTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-03T16:00:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/web",
+        "id": "47"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 12,
+      "repo": "atlas/infra",
+      "stack": "Terraform",
+      "title": "Auditar acessos ao storage",
+      "author": "dev-demo",
+      "approvalsRequired": 2,
+      "base": "develop",
+      "state": "MERGED",
+      "draft": false,
+      "ci": "passed",
+      "readyAt": "2026-11-13T12:00:00.000Z",
+      "size": {
+        "additions": 24,
+        "deletions": 12,
+        "files": 3
+      },
+      "createdAt": "2026-11-13T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "lia",
+          "state": "APPROVED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-11-14T16:00:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/infra",
+        "id": "12"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    },
+    {
+      "number": 90,
+      "repo": "atlas/api",
+      "stack": "Go",
+      "title": "Release · Pagamentos 2026.12",
+      "author": "lia",
+      "approvalsRequired": 1,
+      "base": "main",
+      "state": "OPEN",
+      "draft": false,
+      "ci": "failed",
+      "readyAt": "2026-12-06T12:00:00.000Z",
+      "size": {
+        "additions": 308,
+        "deletions": 69,
+        "files": 11
+      },
+      "createdAt": "2026-12-06T11:00:00.000Z",
+      "head": "a",
+      "linearCommits": [
+        "a"
+      ],
+      "reviews": [
+        {
+          "by": "rui",
+          "state": "COMMENTED",
+          "commit": "a",
+          "actorType": "human",
+          "at": "2026-12-06T18:30:00Z"
+        }
+      ],
+      "reviewsComplete": true,
+      "release": {
+        "complete": true,
+        "changes": [
+          {
+            "number": 91,
+            "title": "Registrar tentativas de cobrança",
+            "covered": true
+          },
+          {
+            "number": 92,
+            "title": "Vincular estornos ao evento original",
+            "covered": false
+          },
+          {
+            "number": 93,
+            "title": "Padronizar referências de pagamentos",
+            "covered": true
+          }
+        ],
+        "outside": [
+          "c3d4f01 · Ajustar tempo limite da conciliação"
+        ]
+      },
+      "identity": {
+        "provider": "github",
+        "host": "github.example.invalid",
+        "project": "atlas/api",
+        "id": "90"
+      },
+      "capabilities": {
+        "reviews": true,
+        "commitAncestry": true
+      }
+    }
+  ],
+  "schemaVersion": 1
+}
