@@ -1,0 +1,740 @@
+[
+  {
+    "name": "demo",
+    "patches": [],
+    "decisions": [
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "again",
+        "Há commits novos desde a sua última revisão."
+      ],
+      [
+        "again",
+        "Há commits novos desde a sua última revisão."
+      ],
+      [
+        "author",
+        "Você pediu mudanças e não há commits novos."
+      ],
+      [
+        "other",
+        "Rascunho: ainda não foi enviado para revisão."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "other",
+        "Você já revisou o commit atual."
+      ],
+      [
+        "other",
+        "O PR não está aberto."
+      ],
+      [
+        "other",
+        "Você é a pessoa autora."
+      ],
+      [
+        "other",
+        "Você é a pessoa autora."
+      ],
+      [
+        "other",
+        "O PR não está aberto."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ]
+    ],
+    "queries": [
+      {
+        "filters": {},
+        "order": [
+          14,
+          11,
+          9,
+          8,
+          13,
+          10,
+          5,
+          0,
+          7,
+          3,
+          1,
+          12,
+          15,
+          4,
+          6,
+          2
+        ]
+      },
+      {
+        "filters": {
+          "query": " ATLAS "
+        },
+        "order": [
+          14,
+          11,
+          9,
+          8,
+          13,
+          10,
+          5,
+          0,
+          7,
+          3,
+          1,
+          12,
+          15,
+          4,
+          6,
+          2
+        ]
+      },
+      {
+        "filters": {
+          "query": "#84"
+        },
+        "order": [
+          0
+        ]
+      },
+      {
+        "filters": {
+          "lane": "again"
+        },
+        "order": [
+          3,
+          4
+        ]
+      },
+      {
+        "filters": {
+          "stack": "TypeScript"
+        },
+        "order": [
+          9,
+          8,
+          13,
+          0,
+          7,
+          3,
+          4,
+          6,
+          2
+        ]
+      },
+      {
+        "filters": {
+          "repo": "atlas/api"
+        },
+        "order": [
+          11,
+          8,
+          0,
+          7,
+          3,
+          12,
+          15
+        ]
+      },
+      {
+        "filters": {
+          "origin": "github@github.example.invalid"
+        },
+        "order": [
+          14,
+          11,
+          9,
+          8,
+          13,
+          10,
+          0,
+          7,
+          3,
+          12,
+          15,
+          4,
+          6,
+          2
+        ]
+      }
+    ]
+  },
+  {
+    "name": "edge",
+    "patches": [
+      {
+        "reviewers": [],
+        "number": 1,
+        "draft": null
+      },
+      {
+        "reviewers": [],
+        "number": 2,
+        "author": ""
+      },
+      {
+        "reviewers": [],
+        "number": 3,
+        "state": "MERGED"
+      },
+      {
+        "reviewers": [],
+        "number": 4,
+        "draft": true
+      },
+      {
+        "reviewers": [],
+        "number": 5,
+        "author": "dev-demo"
+      },
+      {
+        "reviewers": [],
+        "number": 6,
+        "reviewsComplete": false
+      },
+      {
+        "reviewers": [],
+        "number": 7,
+        "reviews": []
+      },
+      {
+        "number": 8,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 9,
+        "head": "b",
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ],
+        "linearCommits": []
+      },
+      {
+        "reviewers": [],
+        "number": 10,
+        "head": "b",
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ],
+        "linearCommits": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 11,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 12,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "CHANGES_REQUESTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 13,
+        "reviews": [
+          {
+            "by": "another",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 14,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "bot",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 15,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          },
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "DISMISSED",
+            "at": "2027-01-01T00:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "number": 16,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          },
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "DISMISSED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "viewer": "another",
+        "reviewers": [],
+        "number": 17,
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      },
+      {
+        "reviewers": [],
+        "createdAt": "",
+        "number": 18,
+        "readyAt": "",
+        "reviews": [
+          {
+            "by": "DEV-DEMO",
+            "actorType": "human",
+            "state": "COMMENTED",
+            "at": "2026-12-08T12:00:00Z",
+            "commit": "a"
+          }
+        ]
+      }
+    ],
+    "decisions": [
+      [
+        "other",
+        "Autoria ou estado de rascunho não confirmado."
+      ],
+      [
+        "other",
+        "Autoria ou estado de rascunho não confirmado."
+      ],
+      [
+        "other",
+        "O PR não está aberto."
+      ],
+      [
+        "other",
+        "Rascunho: ainda não foi enviado para revisão."
+      ],
+      [
+        "other",
+        "Você é a pessoa autora."
+      ],
+      [
+        "other",
+        "Histórico de revisões incompleto."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "again",
+        "Pediram sua revisão de novo."
+      ],
+      [
+        "other",
+        "Não foi possível confirmar o que mudou desde sua revisão."
+      ],
+      [
+        "again",
+        "Há commits novos desde a sua última revisão."
+      ],
+      [
+        "other",
+        "Você já revisou o commit atual."
+      ],
+      [
+        "author",
+        "Você pediu mudanças e não há commits novos."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "other",
+        "Você já revisou o commit atual."
+      ],
+      [
+        "other",
+        "Já houve revisão humana de outra pessoa."
+      ],
+      [
+        "other",
+        "Você já revisou o commit atual."
+      ]
+    ],
+    "queries": [
+      {
+        "filters": {},
+        "order": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      {
+        "filters": {
+          "query": " ATLAS "
+        },
+        "order": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      {
+        "filters": {
+          "query": "#84"
+        },
+        "order": []
+      },
+      {
+        "filters": {
+          "lane": "again"
+        },
+        "order": [
+          7,
+          9
+        ]
+      },
+      {
+        "filters": {
+          "stack": "TypeScript"
+        },
+        "order": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      {
+        "filters": {
+          "repo": "atlas/api"
+        },
+        "order": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      },
+      {
+        "filters": {
+          "origin": "github@github.example.invalid"
+        },
+        "order": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ties",
+    "patches": [
+      {
+        "instance": "gitlab@b.example",
+        "repo": "org/api"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/API"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/a-pi"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/a_pi"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/a.pi"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/Api"
+      },
+      {
+        "instance": "github@a.example",
+        "repo": "org/api"
+      }
+    ],
+    "decisions": [
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ],
+      [
+        "first",
+        "Ainda não houve revisão humana nesta mudança."
+      ]
+    ],
+    "queries": [
+      {
+        "filters": {},
+        "order": [
+          3,
+          2,
+          4,
+          6,
+          0,
+          5,
+          1
+        ]
+      },
+      {
+        "filters": {
+          "query": " ATLAS "
+        },
+        "order": []
+      },
+      {
+        "filters": {
+          "query": "#84"
+        },
+        "order": [
+          3,
+          2,
+          4,
+          6,
+          0,
+          5,
+          1
+        ]
+      },
+      {
+        "filters": {
+          "lane": "again"
+        },
+        "order": []
+      },
+      {
+        "filters": {
+          "stack": "TypeScript"
+        },
+        "order": [
+          3,
+          2,
+          4,
+          6,
+          0,
+          5,
+          1
+        ]
+      },
+      {
+        "filters": {
+          "repo": "org/api"
+        },
+        "order": [
+          6,
+          0
+        ]
+      },
+      {
+        "filters": {
+          "origin": "gitlab@b.example"
+        },
+        "order": [
+          0
+        ]
+      }
+    ]
+  }
+]
