@@ -9,7 +9,7 @@ fn ci(states: Vec<&str>) -> &'static str {
     for state in states {
         match state {
             "failed" | "failure" | "error" | "timed_out" | "cancelled" | "action_required"
-            | "FAILED" | "STOPPED" => return "failed",
+            | "startup_failure" | "stale" | "FAILED" | "STOPPED" => return "failed",
             "success" | "neutral" | "skipped" | "SUCCESSFUL" => (),
             "pending" | "running" | "in_progress" | "queued" | "INPROGRESS" | "created" => {
                 pending = true
@@ -136,6 +136,15 @@ impl Provider<'_> {
         let mut out = vec![];
         for r in rows.iter().take(limit) {
             let mut p = row(self.id, self.host(), repo, r)?;
+            if self.id == "bitbucket" {
+                p["author"] = json!(uuid(text(&p["author"])).unwrap_or_default());
+                p["reviewers"] = json!(
+                    items(&p["reviewers"])
+                        .iter()
+                        .filter_map(|v| uuid(text(v)))
+                        .collect::<Vec<_>>()
+                );
+            }
             let path = format!("{route}/{}", p["number"]);
             if p["draft"] == false {
                 let own = text(&p["author"]).eq_ignore_ascii_case(viewer);
@@ -153,6 +162,18 @@ impl Provider<'_> {
                 if result.is_err() {
                     warnings.push(format!("Histórico incompleto em {repo}#{}.", p["number"]));
                 }
+            }
+            if self.id == "bitbucket" {
+                if let Some(reviews) = p["reviews"].as_array_mut() {
+                    for review in reviews {
+                        review["by"] = json!(uuid(text(&review["by"])).unwrap_or_default());
+                    }
+                }
+                let reviews = p["reviews"].take();
+                if let Some(names) = p["reviewers"].as_array_mut() {
+                    names.retain(|n| !items(&reviews).iter().any(|r| r["by"] == *n));
+                }
+                p["reviews"] = reviews;
             }
             out.push(p);
         }
@@ -236,11 +257,14 @@ impl Provider<'_> {
             .max_by_key(|r| text(&r["at"]))
         {
             let from = text(&last["commit"]);
-            if hash(from) && hash(&head) && from != head {
+            if last["state"] != "DISMISSED" && hash(from) && hash(&head) && from != head {
                 if let Ok(c) = self.get(&format!("/repos/{repo}/compare/{from}...{head}")) {
                     let mut chain = vec![from];
                     for commit in items(&c["commits"]) {
-                        if commit["parents"][0]["sha"] != *chain.last().unwrap()
+                        if text(&commit["sha"]).len() != 40
+                            || !hash(text(&commit["sha"]))
+                            || chain.contains(&text(&commit["sha"]))
+                            || commit["parents"][0]["sha"] != *chain.last().unwrap()
                             || items(&commit["parents"]).len() != 1
                         {
                             break;
@@ -249,6 +273,10 @@ impl Provider<'_> {
                     }
                     if chain.last() == Some(&head.as_str())
                         && c["status"] == "ahead"
+                        && c["behind_by"] == 0
+                        && c["merge_base_commit"]["sha"] == from
+                        && c["total_commits"] == chain.len() - 1
+                        && items(&c["commits"]).len() == chain.len() - 1
                         && c["ahead_by"] == chain.len() - 1
                     {
                         p["linearCommits"] = json!(chain)
@@ -435,7 +463,7 @@ fn chain<'a>(commits: &'a [V], head: &'a str, field: &str, parents: &str) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn mock(id: &str, routes: &[(&str, V)]) -> Provider<'static> {
+    pub(super) fn mock(id: &str, routes: &[(&str, V)]) -> Provider<'static> {
         let mut provider =
             Provider::new(IDS.into_iter().find(|s| s == &id).unwrap(), true).unwrap();
         provider.token = "test-only".into();
@@ -520,5 +548,92 @@ mod tests {
             chain(items(&commits), "aaaaaaa", "id", "parent_ids"),
             vec!["aaaaaaa"]
         );
+    }
+}
+
+#[cfg(test)]
+mod boundaries {
+    use super::tests::mock;
+    use super::*;
+    #[test]
+    fn github_ancestry_requires_complete_linear_comparison() {
+        let from = "a".repeat(40);
+        let head = "b".repeat(40);
+        let review = json!({"user":{"login":"viewer","type":"User"},"state":"COMMENTED","commit_id":from,"submitted_at":"2025-01-01T00:00:00Z"});
+        let compare = json!({"status":"ahead","behind_by":0,"ahead_by":1,"merge_base_commit":{"sha":from},"total_commits":1,"commits":[{"sha":head,"parents":[{"sha":from}]}]});
+        for (k, v) in [
+            ("", json!(null)),
+            ("total_commits", json!(3)),
+            ("status", json!("diverged")),
+            ("behind_by", json!(1)),
+            ("merge_base_commit", json!({"sha":"different"})),
+            (
+                "commits",
+                json!([{"sha":head,"parents":[{"sha":from},{"sha":"second"}]}]),
+            ),
+        ] {
+            let mut data = compare.clone();
+            if !k.is_empty() {
+                data[k] = v;
+            }
+            let p = mock(
+                "github",
+                &[
+                    ("/1/reviews?per_page=100&page=1", json!([review])),
+                    (&format!("/repos/owner/repo/compare/{from}...{head}"), data),
+                ],
+            );
+            let mut row = json!({"head":head,"linearCommits":[]});
+            p.github("owner/repo", "/1", "viewer", false, &mut row)
+                .unwrap();
+            assert_eq!(row["reviewsComplete"], true);
+            assert_eq!(
+                items(&row["linearCommits"]).len(),
+                if k.is_empty() { 2 } else { 0 },
+                "{k}"
+            );
+        }
+    }
+    #[test]
+    fn partial_history_cannot_turn_into_first_review() {
+        let route = "/repos/org/repo/pulls?state=open&sort=updated&direction=desc&per_page=10";
+        let response = json!([{"number":1,"title":"PR","state":"open","base":{"repo":{"full_name":"org/repo"}},"head":{"sha":"a".repeat(40)},"draft":false,"requested_reviewers":[{"login":"me"}],"body":"never forward this"}]);
+        let p = mock(
+            "github",
+            &[
+                (route, response),
+                (
+                    "/repos/org/repo/pulls/1/reviews?per_page=100&page=1",
+                    json!(vec![json!({}); 100]),
+                ),
+            ],
+        );
+        let mut warnings = vec![];
+        let rows = p.changes("org/repo", "me", 10, &mut warnings).unwrap();
+        assert_eq!(rows[0]["reviewers"], json!(["me"]));
+        assert_eq!(rows[0]["reviewsComplete"], false);
+        assert!(!warnings.is_empty());
+        assert!(!rows[0].to_string().contains("never forward"));
+        assert!(p.changes("other/repo", "me", 10, &mut vec![]).is_err());
+    }
+    #[test]
+    fn bitbucket_canonical_ids_and_unknown_drafts() {
+        let s = "12345678-abcd-0123-abcd-123456789abc";
+        assert_eq!(
+            uuid(&format!("{{{}}}", s.to_uppercase())).as_deref(),
+            Some(s)
+        );
+        assert!(uuid("alice").is_none());
+        let raw = json!({"id":1,"state":"OPEN","title":"Untitled","destination":{"repository":{"full_name":"owner/repo"}}});
+        let r = row("bitbucket", "bitbucket.org", "owner/repo", &raw).unwrap();
+        assert!(r["draft"].is_null());
+        assert_eq!(r["reviewsComplete"], false);
+    }
+    #[test]
+    fn ci_precedence() {
+        assert_eq!(ci(vec!["running", "error"]), "failed");
+        assert_eq!(ci(vec!["success", "queued"]), "pending");
+        assert_eq!(ci(vec!["success", "unknown"]), "unknown");
+        assert_eq!(ci(vec![]), "unknown");
     }
 }

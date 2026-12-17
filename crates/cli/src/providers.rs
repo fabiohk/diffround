@@ -58,7 +58,10 @@ pub fn directory() -> Result<PathBuf> {
     })
 }
 fn load(name: &str) -> Result<V> {
-    let path = directory()?.join(name);
+    load_at(&directory()?, name)
+}
+fn load_at(root: &std::path::Path, name: &str) -> Result<V> {
+    let path = root.join(name);
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
@@ -83,6 +86,10 @@ fn load(name: &str) -> Result<V> {
     ensure!(bytes.len() <= 16384);
     let data: V =
         serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Perfil inválido."))?;
+    validate(name, &data)?;
+    Ok(data)
+}
+fn validate(name: &str, data: &V) -> Result<()> {
     ensure!(
         data["version"] == 1
             && data
@@ -92,10 +99,70 @@ fn load(name: &str) -> Result<V> {
                 .all(|k| k == "version" || IDS.contains(&k.as_str())),
         "Perfil inválido."
     );
-    Ok(data)
+    for id in IDS {
+        let Some(entry) = data.get(id) else { continue };
+        if name == "connections.json" {
+            let projects = entry
+                .as_array()
+                .context("Perfil inválido.")?
+                .iter()
+                .map(|s| text(s).to_owned())
+                .collect::<Vec<_>>();
+            repos(id, &projects)?;
+        } else {
+            let fields = entry.as_object().context("Credencial inválida.")?;
+            ensure!(
+                fields
+                    .keys()
+                    .all(|k| matches!(k.as_str(), "login" | "token" | "email" | "savedAt")),
+                "Credencial inválida."
+            );
+            validate_credential(id, text(&entry["token"]), text(&entry["email"]))?;
+            ensure!(
+                entry.get("email").is_none_or(V::is_string)
+                    && entry.get("login").is_none_or(|v| {
+                        let s = text(v);
+                        !s.is_empty()
+                            && s.len() <= 100
+                            && !s.contains(['<', '>'])
+                            && !s.chars().any(char::is_control)
+                    })
+                    && entry
+                        .get("savedAt")
+                        .is_none_or(|v| chrono::DateTime::parse_from_rfc3339(text(v)).is_ok()),
+                "Credencial inválida."
+            );
+        }
+    }
+    Ok(())
+}
+fn validate_credential(id: &str, token: &str, email: &str) -> Result<()> {
+    ensure!(
+        (8..=4096).contains(&token.len())
+            && !token.chars().any(|c| c.is_control() || c.is_whitespace()),
+        "Token inválido."
+    );
+    ensure!(
+        email.is_empty()
+            || (id == "bitbucket"
+                && email.len() <= 320
+                && email
+                    .split_once('@')
+                    .is_some_and(|(user, domain)| !user.is_empty()
+                        && !domain.contains('@')
+                        && domain.split('.').count() > 1
+                        && domain.split('.').all(|d| !d.is_empty()))
+                && !email.contains(':')
+                && !email.chars().any(|c| c.is_control() || c.is_whitespace())),
+        "E-mail inválido."
+    );
+    Ok(())
 }
 fn save(name: &str, data: &V) -> Result<()> {
-    let root = directory()?;
+    save_at(&directory()?, name, data)
+}
+fn save_at(root: &std::path::Path, name: &str, data: &V) -> Result<()> {
+    validate(name, data)?;
     let mut dir = fs::DirBuilder::new();
     dir.recursive(true);
     let mut opts = fs::OpenOptions::new();
@@ -135,6 +202,26 @@ fn project(id: &str, s: &str) -> Result<String> {
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))),
         "Projeto inválido."
     );
+    let starts = |p: &str| p.as_bytes()[0].is_ascii_alphanumeric();
+    ensure!(
+        match id {
+            "github" =>
+                starts(segments[0])
+                    && segments[0].len() <= 39
+                    && segments[0]
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                    && segments[1].len() <= 100,
+            "bitbucket" => segments.iter().all(|p| starts(p) && p.len() <= 100),
+            "gitlab" =>
+                segments.len() <= 22
+                    && segments
+                        .iter()
+                        .all(|p| (starts(p) || p.starts_with('_')) && p.len() <= 255),
+            _ => false,
+        },
+        "Projeto inválido."
+    );
     Ok(s.to_ascii_lowercase())
 }
 fn repos(id: &str, refs: &[String]) -> Result<Vec<String>> {
@@ -142,10 +229,26 @@ fn repos(id: &str, refs: &[String]) -> Result<Vec<String>> {
     let mut out = vec![];
     for r in refs {
         let name = project(id, r)?;
-        ensure!(!out.contains(&name), "Projeto duplicado.");
-        out.push(name)
+        if !out.contains(&name) {
+            out.push(name)
+        }
     }
     Ok(out)
+}
+fn uuid(s: &str) -> Option<String> {
+    let plain = s
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .unwrap_or(s);
+    let valid = plain.len() == 36
+        && plain.bytes().enumerate().all(|(i, b)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                b == b'-'
+            } else {
+                b.is_ascii_hexdigit()
+            }
+        });
+    valid.then(|| plain.to_ascii_lowercase())
 }
 fn cli_token(id: &str) -> Option<String> {
     let mut cmd = match id {
@@ -311,7 +414,27 @@ pub fn read(args: &Args) -> Result<V> {
             Some(s) => s.trim().to_string(),
             None => p.viewer()?,
         };
-        ensure!(!viewer.is_empty(), "Informe --viewer.");
+        let viewer = match id {
+            "bitbucket" => uuid(&viewer).context("Informe o UUID do Bitbucket.")?,
+            "gitlab" => {
+                ensure!(
+                    project("gitlab", &format!("group/{viewer}")).is_ok() && !viewer.contains('/'),
+                    "Login GitLab inválido."
+                );
+                viewer
+            }
+            _ => {
+                ensure!(
+                    viewer.len() <= 39
+                        && viewer.starts_with(|c: char| c.is_ascii_alphanumeric())
+                        && viewer
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                    "Login GitHub inválido."
+                );
+                viewer
+            }
+        };
         user.get_or_insert(viewer.clone());
         viewers[format!("{id}@{}", p.host())] = json!(viewer);
         for repo in repos(id, &projects)? {
@@ -352,19 +475,7 @@ pub fn settings(action: &str, body: &V) -> Result<V> {
         "login" => {
             let token = text(&body["token"]).trim();
             let email = text(&body["email"]).trim();
-            ensure!(
-                (8..=4096).contains(&token.len())
-                    && !token.chars().any(|c| c.is_control() || c.is_whitespace()),
-                "Token inválido."
-            );
-            ensure!(
-                email.is_empty()
-                    || (id == "bitbucket"
-                        && email.contains('@')
-                        && !email.contains(':')
-                        && !email.chars().any(char::is_whitespace)),
-                "E-mail inválido."
-            );
+            validate_credential(id, token, email)?;
             let mut p = Provider::new(id, true)?;
             p.token = token.to_string();
             p.email = email.to_string();
@@ -514,4 +625,95 @@ pub fn configure(args: &Args) -> Result<()> {
 pub fn configured() -> Result<bool> {
     let saved = load("connections.json")?;
     Ok(IDS.iter().any(|id| saved.get(*id).is_some()))
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    #[test]
+    fn provider_project_limits_and_canonicalization() {
+        for id in IDS {
+            let pair = ["Owner/Repo".into(), "owner/repo".into()];
+            assert_eq!(repos(id, &pair).unwrap(), ["owner/repo"]);
+            assert!(repos(id, &vec!["a/b".to_owned(); 6]).is_err());
+            for s in [
+                "a/..",
+                "/group/repo",
+                "a/b?key=value",
+                "a//b",
+                "https://example.invalid",
+                "a/b%2Fc",
+            ] {
+                assert!(project(id, s).is_err(), "{id} {s}")
+            }
+        }
+        assert!(project("gitlab", "org/team/repo").is_ok());
+        assert!(project("github", "org/team/repo").is_err());
+        assert!(project("github", "invalid.owner/project").is_err());
+        assert!(project("bitbucket", "-bad/project").is_err());
+    }
+    #[test]
+    fn private_profiles_roundtrip_and_isolate_repository_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = json!({"version":1,"github":["org/repo"],"gitlab":["org/team/repo"]});
+        let credentials = json!({"version":1,"github":{"token":"fixture_token","login":"reviewer","savedAt":"2026-01-01T00:00:00Z"}});
+        save_at(dir.path(), "connections.json", &conn).unwrap();
+        save_at(dir.path(), "credentials.json", &credentials).unwrap();
+        assert_eq!(
+            load_at(dir.path(), "credentials.json").unwrap(),
+            credentials
+        );
+        save_at(dir.path(), "credentials.json", &json!({"version":1})).unwrap();
+        assert!(
+            load_at(dir.path(), "credentials.json")
+                .unwrap()
+                .get("github")
+                .is_none()
+        );
+        assert_eq!(load_at(dir.path(), "connections.json").unwrap(), conn);
+    }
+    #[test]
+    fn reject_partial_or_unexpected_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        for entry in [
+            json!({"token":"short"}),
+            json!({"token":"with\nnewline"}),
+            json!({"token":"fixture_token","extra":1}),
+            json!({"token":"fixture_token","login":"<html>"}),
+            json!({"token":"fixture_token","savedAt":"yesterday"}),
+        ] {
+            assert!(
+                save_at(
+                    dir.path(),
+                    "credentials.json",
+                    &json!({"version":1,"github":entry})
+                )
+                .is_err()
+            );
+        }
+        assert!(validate_credential("bitbucket", "fixture_token", "no-domain@localhost").is_err());
+        assert!(validate_credential("bitbucket", "fixture_token", "alice@example.invalid").is_ok());
+        assert!(validate_credential("github", "fixture_token", "alice@example.invalid").is_err());
+        for v in [
+            json!({"version":1,"svn":["org/repo"]}),
+            json!({"version":2}),
+            json!({"version":1,"github":["../outside"]}),
+            json!({"version":1,"github":{"token":"fixture_token"}}),
+        ] {
+            assert!(save_at(dir.path(), "connections.json", &v).is_err())
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn refuse_exposed_profiles_and_symlinks() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let dir = tempfile::tempdir().unwrap();
+        save_at(dir.path(), "credentials.json", &json!({"version":1})).unwrap();
+        let path = dir.path().join("credentials.json");
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        symlink(&path, dir.path().join("connections.json")).unwrap();
+        assert!(load_at(dir.path(), "connections.json").is_err());
+        fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(load_at(dir.path(), "credentials.json").is_err());
+    }
 }
