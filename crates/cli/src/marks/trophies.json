@@ -1,0 +1,32 @@
+[
+  {
+    "id": "primeira-rodada",
+    "name": "Primeira rodada",
+    "description": "Começou a primeira revisão pelo DiffRound.",
+    "goal": 1
+  },
+  {
+    "id": "volta-rapida",
+    "name": "Volta rápida",
+    "description": "Revisou em menos de 1 hora um PR que voltou pra você.",
+    "goal": 1
+  },
+  {
+    "id": "fila-zerada",
+    "name": "Fila zerada",
+    "description": "Deixou o Agora sem nenhuma revisão esperando.",
+    "goal": 1
+  },
+  {
+    "id": "sequencia",
+    "name": "Sequência",
+    "description": "Revisou em 5 dias úteis seguidos.",
+    "goal": 5
+  },
+  {
+    "id": "desbloqueador",
+    "name": "Desbloqueador",
+    "description": "Aprovou 10 PRs de outras pessoas.",
+    "goal": 10
+  }
+]
