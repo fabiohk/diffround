@@ -1,0 +1,272 @@
+//! Loopback-only dashboard. No browser-supplied command, host or path is executed.
+use super::*;
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{HeaderValue, Method, StatusCode},
+    response::{Html, IntoResponse, Response},
+};
+use std::sync::{Arc, Mutex};
+include!(concat!(env!("OUT_DIR"), "/assets.rs"));
+
+struct Session {
+    args: Args,
+    data: Option<Snapshot>,
+    imported: bool,
+    local: Value,
+    history: Value,
+}
+impl Session {
+    fn live(&self) -> bool {
+        !self.imported && self.args.connected()
+    }
+    fn refresh(&mut self) -> Result<()> {
+        let a = &self.args;
+        let configured = !a.github.is_empty()
+            || !a.gitlab.is_empty()
+            || !a.bitbucket.is_empty()
+            || !a.connected()
+            || providers::configured()?;
+        self.data = if configured { Some(load(a)?) } else { None };
+        self.imported = false;
+        self.local = json!({});
+        self.history = Value::Null;
+        Ok(())
+    }
+    fn items(&self) -> Result<Vec<Value>> {
+        let Some(data) = &self.data else {
+            return Ok(vec![]);
+        };
+        if self.live() {
+            rows(&self.args, data)
+        } else {
+            diffround_core::workspace::rows(data, &self.args.filters(), &self.local)
+                .map_err(anyhow::Error::msg)
+        }
+    }
+    fn payload(&mut self) -> Result<Value> {
+        let rows = self.items()?;
+        let mode = if self.imported || self.args.input.is_some() {
+            "Snapshot local"
+        } else if self.args.demo {
+            "Demo com dados fictícios"
+        } else if self.data.is_none() {
+            "Sem conexões"
+        } else {
+            "Conectores · Só leitura"
+        };
+        let trophies = if self.live() && self.data.is_some() {
+            marks::trophies(&rows, None)?
+        } else {
+            if self.live() {
+                marks::status()?
+            } else {
+                marks::simulate(&mut self.history, &rows, None)
+            }
+        };
+        Ok(json!({"rows":rows,"mode":mode,"prompts":agents::read_prompts()?,"trophies":trophies}))
+    }
+    fn api(&mut self, path: &str, body: Value) -> Result<Value> {
+        let key = body["key"].as_str().unwrap_or_default();
+        match path {
+            "rows" => (),
+            "refresh" => self.refresh()?,
+            "import" => {
+                self.data = Some(normalize(&body).map_err(anyhow::Error::msg)?);
+                self.imported = true;
+                self.local = json!({});
+                self.history = Value::Null;
+            }
+            "prompts" => return agents::write_prompts(body),
+            "mark" | "launch" => {
+                let items = self.items()?;
+                let row = items
+                    .iter()
+                    .find(|p| p["key"] == key)
+                    .ok_or_else(|| anyhow::anyhow!("Mudança ausente."))?;
+                if path == "launch" {
+                    let prompt = agents::brief(row, body["explain"] == true)?;
+                    return agents::launch(
+                        body["target"].as_str().unwrap_or_default(),
+                        &prompt,
+                        body["folder"].as_str().unwrap_or_default(),
+                        row["repo"].as_str().unwrap(),
+                        row["identity"]["provider"].as_str().unwrap(),
+                    );
+                }
+                let action = body["action"].as_str().unwrap_or_default();
+                let (kind, set) = match action {
+                    "take" => ("taken", true),
+                    "return" => ("taken", false),
+                    "hide" => ("hidden", true),
+                    "restore" => ("hidden", false),
+                    _ => bail!("Ação inválida."),
+                };
+                ensure!(
+                    action != "take" || row["pending"] == true && row["hidden"] == false,
+                    "Mudança indisponível."
+                );
+                if self.live() {
+                    marks::set(row, action)?;
+                    if action == "take" {
+                        marks::trophies(&items, Some(row))?;
+                    }
+                } else {
+                    self.local[key][kind] = json!(set);
+                    if action == "take" {
+                        marks::simulate(&mut self.history, &items, Some(row));
+                    }
+                }
+            }
+            _ => {
+                if let Some(action) = path.strip_prefix("connections/") {
+                    ensure!(
+                        self.args.connected()
+                            && self.args.github.is_empty()
+                            && self.args.gitlab.is_empty()
+                            && self.args.bitbucket.is_empty(),
+                        "Configuração local indisponível."
+                    );
+                    let result = providers::settings(action, &body)?;
+                    if matches!(action, "disconnect" | "logout" | "connect") {
+                        self.data = None;
+                    }
+                    return Ok(result);
+                } else {
+                    bail!("Rota inválida.")
+                }
+            }
+        }
+        self.payload()
+    }
+}
+
+#[derive(Clone)]
+struct App {
+    host: String,
+    session: Arc<Mutex<Session>>,
+}
+async fn route(State(app): State<App>, req: Request) -> Response {
+    let h = req.headers();
+    let get = req.method() == Method::GET;
+    let origin = format!("http://{}", app.host);
+    if h.get("host").is_none_or(|v| v != app.host.as_str())
+        || h.get("origin").is_some_and(|v| v != origin.as_str())
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let path = req.uri().path().to_owned();
+    if get && path == "/" {
+        return Html(INDEX).into_response();
+    }
+    if get && let Some((_, mime, file)) = ASSETS.iter().find(|(name, _, _)| *name == path) {
+        return ([("content-type", *mime)], *file).into_response();
+    }
+    let Some(endpoint) = path.strip_prefix("/api/") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if h.get("x-diffround-request").is_none_or(|v| v != "1")
+        || h.get("sec-fetch-site").is_some_and(|v| v != "same-origin")
+        || (if endpoint == "rows" {
+            !get
+        } else {
+            req.method() != Method::POST
+                || !h.contains_key("origin")
+                || h.get("content-type")
+                    .and_then(|s| s.to_str().ok())
+                    .is_none_or(|s| s.split(';').next() != Some("application/json"))
+        })
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let body = if get {
+        Value::Null
+    } else {
+        let Ok(bytes) = axum::body::to_bytes(
+            req.into_body(),
+            if endpoint == "import" {
+                MAX_BYTES as usize
+            } else {
+                64 * 1024
+            },
+        )
+        .await
+        else {
+            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let Ok(body) = serde_json::from_slice(&bytes) else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        body
+    };
+    let endpoint = endpoint.to_owned();
+    match tokio::task::spawn_blocking(move || {
+        app.session
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Sessão encerrada."))?
+            .api(&endpoint, body)
+    })
+    .await
+    {
+        Ok(Ok(result)) => Json(result).into_response(),
+        _ => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"Não foi possível concluir a ação."})),
+        )
+            .into_response(),
+    }
+}
+async fn headers(mut res: Response) -> Response {
+    for (k, v) in [
+        ("cache-control", "no-store"),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        (
+            "content-security-policy",
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'",
+        ),
+    ] {
+        res.headers_mut().insert(k, HeaderValue::from_static(v));
+    }
+    res
+}
+pub fn run(args: Args) -> Result<()> {
+    let open = args.open || args.command == "start";
+    let port = args.port.unwrap_or(4782);
+    let mut session = Session {
+        args,
+        data: None,
+        local: json!({}),
+        history: Value::Null,
+        imported: false,
+    };
+    if let Err(e) = session.refresh() {
+        if !session.args.connected()
+            || !session.args.github.is_empty()
+            || !session.args.gitlab.is_empty()
+            || !session.args.bitbucket.is_empty()
+        {
+            return Err(e);
+        }
+        eprintln!("Não foi possível sincronizar. Confira as conexões.")
+    }
+    tokio::runtime::Runtime::new()?.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+        let host = listener.local_addr()?.to_string();
+        let url = format!("http://{host}/");
+        let state = App {
+            host,
+            session: Arc::new(Mutex::new(session)),
+        };
+        let router = Router::new()
+            .fallback(route)
+            .with_state(state)
+            .layer(axum::middleware::map_response(headers));
+        println!("DiffRound · abra {url}");
+        if open {
+            let _ = webbrowser::open(&url);
+        }
+        axum::serve(listener, router).await?;
+        Ok(())
+    })
+}

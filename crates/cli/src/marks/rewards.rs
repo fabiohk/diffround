@@ -169,6 +169,12 @@ fn load(path: &Path) -> Result<Value> {
         serde_json::from_slice(&bytes).unwrap_or_default()
     }))
 }
+#[cfg(feature = "dashboard")]
+pub fn simulate(history: &mut Value, rows: &[Value], took: Option<&Value>) -> Value {
+    let (state, result) = record(clean(history), rows, took, Utc::now());
+    *history = state;
+    result
+}
 pub fn status() -> Result<Value> {
     Ok(view(&load(&directory()?.join("trophies.json"))?))
 }

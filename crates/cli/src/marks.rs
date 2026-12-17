@@ -13,7 +13,9 @@ use std::{
 };
 
 mod rewards;
-pub use rewards::{show, status, trophies};
+pub use rewards::{show, trophies};
+#[cfg(feature = "dashboard")]
+pub use rewards::{simulate, status};
 
 fn private_read(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
     let mut opts = OpenOptions::new();
