@@ -13,10 +13,11 @@ if (process.argv.includes('--public')) {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
+const native = process.env.DIFFROUND_DASHBOARD_URL;
 let server;
 try {
-  server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
-  const urls = ['http://127.0.0.1/demo.html', server.resolvedUrls.local[0]];
+  if (!native) server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  const urls = ['http://127.0.0.1/demo.html', native ?? server.resolvedUrls.local[0]];
   const errors = [];
   let count = 0;
   for (const { snapshot, queries } of cases) {
@@ -27,12 +28,22 @@ try {
         if (url === urls[0]) await page.route(url, route => route.fulfill({
           path: fileURLToPath(new URL('../../demo.html', import.meta.url)), contentType: 'text/html; charset=utf-8'
         }));
+        const rust = native && url === native;
+        const ready = rust && page.waitForResponse(r => r.url().endsWith('/api/rows'));
         await page.goto(url);
+        if (rust) {
+          assert.equal((await ready).status(), 200);
+          await page.locator('#feed [data-key]').first().waitFor();
+        }
         if (snapshot) {
+          const imported = rust && page.waitForResponse(r => r.url().endsWith('/api/import'));
           await page.setInputFiles('#snapshot', {
             name: 'public.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(snapshot))
           });
-          await page.getByText('Snapshot local', { exact: true }).first().waitFor({ state: 'attached' });
+          if (rust) {
+            assert.equal((await imported).status(), 200);
+            await page.locator('#feed [data-key*="github.com/"]').first().waitFor();
+          } else await page.getByText('Snapshot local', { exact: true }).first().waitFor({ state: 'attached' });
         }
         return page;
       }));

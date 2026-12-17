@@ -35,13 +35,6 @@ jobs:
             echo "::error file=demo.html::demo.html is out of date. Run npm run build and commit the result."
             exit 1
           }
-      - name: CLI demos match the CLI
-        run: |
-          node scripts/demo-cli.mjs
-          git diff --exit-code -- docs/demo || {
-            echo "::error file=docs/demo::The CLI demos are out of date. Run npm run demo:cli and commit the result."
-            exit 1
-          }
       - name: Global install from the packed tarball works
         run: |
           npm --version
@@ -76,3 +69,13 @@ jobs:
           export CHROMIUM="$(command -v google-chrome)"
           pnpm test
       - run: cargo test --locked --workspace
+      - run: cargo build --locked -p diffround
+      - name: Test embedded dashboard and local API
+        run: CHROMIUM="$(command -v google-chrome)" node scripts/check-native.mjs
+      - name: CLI demos match the CLI
+        run: |
+          node scripts/demo-cli.mjs
+          git diff --exit-code -- docs/demo || {
+            echo "::error file=docs/demo::The CLI demos are out of date. Run npm run demo:cli and commit the result."
+            exit 1
+          }

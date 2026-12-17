@@ -1,13 +1,10 @@
-// Opens demo.html at common screen widths, visits each view and dialog, and fails if something spills out of its box
+// Opens the embedded dashboard at common screen widths, visits each view and dialog, and fails if something spills out of its box
 // or the page scrolls sideways. Saves a picture of every state in layout-shots/ so the layout can be looked over.
 // Needs Playwright with Chromium; the "Demos" workflow installs it. Not a runtime dependency.
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
+import { dashboard, root } from './native-demo.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const url = pathToFileURL(join(root, 'demo.html')).href;
 const shots = join(root, 'layout-shots');
 rmSync(shots, { recursive: true, force: true });
 mkdirSync(shots, { recursive: true });
@@ -43,7 +40,7 @@ function measure() {
   return { found, soft };
 }
 
-const browser = await chromium.launch();
+const { browser, url, close: stopDashboard } = await dashboard();
 try {
   for (const width of widths) {
     for (const scheme of width === 1280 || width === 390 ? ['light', 'dark'] : ['light']) {
@@ -77,7 +74,7 @@ try {
       await page.locator('#filters').click();
       await check('filters');
       await page.locator('#filters').click();
-      for (const id of ['connections', 'trophies', 'source']) {
+      for (const id of ['connections', 'trophies', 'source', 'prompts']) {
         await page.locator('#' + id).click();
         await check(id);
         await close();
@@ -92,7 +89,7 @@ try {
     }
   }
 } finally {
-  await browser.close();
+  await stopDashboard();
 }
 
 for (const w of warnings) console.log('aviso: ' + w);

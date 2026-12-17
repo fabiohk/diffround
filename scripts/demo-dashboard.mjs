@@ -1,19 +1,16 @@
-// Takes the dashboard pictures in docs/demo from demo.html, which holds only fictional data.
+// Takes the dashboard pictures in docs/demo from the embedded dashboard, which holds only fictional data.
 // Needs Playwright with Chromium and ffmpeg; the "Demos" workflow installs both. Not a runtime dependency.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
+import { dashboard, root } from './native-demo.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const out = join(root, 'docs', 'demo');
-const url = pathToFileURL(join(root, 'demo.html')).href;
 const frames = mkdtempSync(join(tmpdir(), 'diffround-frames-'));
 mkdirSync(out, { recursive: true });
 
-const browser = await chromium.launch();
+const { browser, url, close: stopDashboard } = await dashboard();
 try {
   const open = async (options = {}) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', ...options });
@@ -60,13 +57,11 @@ try {
     await context.close();
     console.log('docs/demo/dashboard.png\ndocs/demo/dashboard-agent.png\ndocs/demo/dashboard-trophies.png');
   }
-  // Connecting without a terminal: a pretend token in the demo, which sends and saves nothing.
+  // Connecting without a terminal: only fictional repositories in demo mode.
   {
     const { context, page } = await open();
     await page.locator('#connections').click();
-    await page.locator('#token-github').fill('token-ficticio-da-demo');
-    await page.locator('[data-action="save-token"][data-provider="github"]').click();
-    await page.waitForFunction(() => document.querySelector('#repo-list-github input[value="atlas/api"]')?.checked);
+    await page.getByText('Repositórios fictícios').waitFor();
     await settle(page);
     await page.screenshot({ path: join(out, 'dashboard-connect.png') });
     await context.close();
@@ -98,6 +93,6 @@ try {
     console.log('docs/demo/dashboard-phone.png');
   }
 } finally {
-  await browser.close();
+  await stopDashboard();
   rmSync(frames, { recursive: true, force: true });
 }

@@ -1,12 +1,10 @@
 // Renders the CLI demo pictures in docs/demo from the built-in fictional data.
 // Runs with an empty config directory, so it never reads your connections or tokens.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync, mkdirSync } from 'node:fs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+import { join } from 'node:path';
+import { root, binary, profile } from './native-demo.mjs';
 const out = join(root, 'docs', 'demo');
 const scenes = [
   { file: 'cli-inbox.svg', title: 'O que pede você agora', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
@@ -15,9 +13,8 @@ const scenes = [
   { file: 'cli-releases.svg', title: 'Releases e métricas', commands: [['releases'], ['metrics']] },
 ];
 
-const config = mkdtempSync(join(tmpdir(), 'diffround-demo-'));
-const env = { PATH: process.env.PATH, HOME: config, DIFFROUND_CONFIG_DIR: config, LANG: 'C.UTF-8', TZ: 'UTC', NO_COLOR: '1' };
-const run = args => execFileSync(process.execPath, [join(root, 'cli.mjs'), ...args], { env, cwd: root, encoding: 'utf8' }).replace(/\s+$/, '');
+const { env, cleanup } = profile();
+const run = args => execFileSync(binary, args, { env, cwd: root, timeout: 15000, encoding: 'utf8' }).trimEnd();
 
 const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const MAX = 92;
@@ -65,10 +62,13 @@ function svg(title, blocks) {
 try {
   mkdirSync(out, { recursive: true });
   for (const scene of scenes) {
-    const blocks = scene.commands.map(args => ({ args, text: run(args) }));
+    const blocks = scene.commands.map(command => {
+      const args = [...command, '--demo'];
+      return { args, text: run(args) };
+    });
     writeFileSync(join(out, scene.file), svg(scene.title, blocks));
     console.log('docs/demo/' + scene.file);
   }
 } finally {
-  rmSync(config, { recursive: true, force: true });
+  cleanup();
 }

@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'crates/**'
+      - 'apps/dashboard/**'
+      - scripts/native-demo.mjs
       - demo.html
       - app.js
       - template.html
@@ -19,6 +22,9 @@ on:
       - .github/workflows/demos.yml
   pull_request:
     paths:
+      - 'crates/**'
+      - 'apps/dashboard/**'
+      - scripts/native-demo.mjs
       - demo.html
       - app.js
       - template.html
@@ -51,11 +57,17 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm run build
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/dashboard/package.json
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: npm install --no-save playwright@1.49.1
-      - run: npx playwright install --with-deps chromium
+      - working-directory: apps/dashboard
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - run: cargo build --locked -p diffround
       - run: node scripts/demo-dashboard.mjs
       - uses: actions/upload-artifact@v4
         with:
