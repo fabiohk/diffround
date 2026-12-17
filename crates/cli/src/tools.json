@@ -1,0 +1,107 @@
+[
+  {
+    "name": "review_queue",
+    "description": "Read a page of the local review inbox. Returns metadata, not code or diffs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "now",
+            "watch",
+            "archive"
+          ],
+          "default": "now"
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "default": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "review_context",
+    "description": "Read context for the chosen change ID, or use next. Does not run reviews or modify anything.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "review",
+            "explain"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "wait_for_review_round",
+    "description": "Wait until a change in the local inbox asks for the viewer (a new commit after their review, a new review request, or with reviewsOnly false their own PR needing them), then return it with a suggested read-only review prompt. Returns at once if one is already waiting. Pass the round tokens you already handled in skip. Returns status timeout when nothing arrives in time. Does not modify anything.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "default": 240
+        },
+        "reviewsOnly": {
+          "type": "boolean",
+          "default": true
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 700
+          },
+          "maxItems": 100,
+          "default": []
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  }
+]
