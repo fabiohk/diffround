@@ -65,7 +65,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "site": "node build.mjs && node site.mjs",
+    "site": "pnpm --dir apps/dashboard build && node site.mjs",
     "test": "node --test *.test.mjs test.mjs",
     "prepack": "npm run build",
     "demo:cli": "node scripts/demo-cli.mjs",

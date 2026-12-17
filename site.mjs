@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 export function siteFiles(html){
-  const script=html.match(/<script>([\s\S]+?)<\/script>/)?.[1];
+  const script=html.match(/<script(?: type="module")?>([\s\S]+?)<\/script>/)?.[1];
   if(!script)throw new Error('Rode npm run build antes: demo.html não foi compilado.');
   if(/<meta name="diffround-local"/.test(html))throw new Error('O site público só leva a demo.');
   const hash=createHash('sha256').update(script.replace(/\r\n?/g,'\n')).digest('base64');
@@ -16,7 +16,17 @@ export function siteFiles(html){
 }
 
 export async function buildSite(dir=new URL('site/',import.meta.url)){
-  const files=siteFiles(await readFile(new URL('demo.html',import.meta.url),'utf8'));
+  const dist = new URL('apps/dashboard/dist/', import.meta.url);
+  const template = await readFile(new URL('index.html', dist), 'utf8');
+  const script = template.match(/<script [^>]*src="(\.\/assets\/[\w.-]+\.js)"[^>]*><\/script>/);
+  const link = template.match(/<link [^>]*href="(\.\/assets\/[\w.-]+\.css)"[^>]*>/);
+  if (!script || !link) throw new Error('Build do dashboard incompleto.');
+  const js = await readFile(new URL(script[1], dist), 'utf8');
+  const css = await readFile(new URL(link[1], dist), 'utf8');
+  if (/<\/script/i.test(js) || /<\/style/i.test(css)) throw new Error('Bundle inválido.');
+  const files = siteFiles(template
+    .replace(script[0], () => '<script type="module">' + js + '</script>')
+    .replace(link[0], () => '<style>' + css + '</style>'));
   await rm(dir,{recursive:true,force:true});
   await mkdir(dir,{recursive:true});
   for(const [name,content] of Object.entries(files))await writeFile(new URL(name,dir),content);
