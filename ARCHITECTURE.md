@@ -51,6 +51,24 @@ flowchart TD
 - **The public demo** uses a static page and sample data. It cannot configure
   live providers or tokens.
 
+## Follow one PR through the code
+
+Start with `diffround inbox now --demo`. To find out why a PR appears there,
+follow these decisions in order.
+
+1. [Snapshot validation](crates/core/src/snapshot.rs) turns provider data into
+   a `Snapshot`. Start at `normalize` to see what evidence the engine accepts.
+2. [Review classification](crates/core/src/lib.rs) decides whether the PR needs
+   a first review or another look. Read `Change::classify` before the helpers
+   that compare commits and inspect review history.
+3. [Workspace rows](crates/core/src/workspace.rs) combine that decision with
+   author actions and local marks. Check `section_and_group` if a PR appears
+   under the wrong heading.
+4. [CLI output](crates/cli/src/output.rs) renders the inbox. The dashboard
+   gets rows from the [local service](crates/cli/src/server.rs) or the
+   [offline engine](crates/browser/src/lib.rs). Its [filters](apps/dashboard/src/queue.ts)
+   and [grouped list](apps/dashboard/src/QueueGroups.svelte) decide what you see.
+
 ## Distribution
 
 The `dashboard` feature includes the Axum server and the assets Vite builds

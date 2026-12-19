@@ -53,6 +53,8 @@ O comando `pnpm test` compila o site, testa a página estática sem acesso
 Para incluir um snapshot público local nos testes dos dois modos, defina
 `DIFFROUND_PUBLIC_SNAPSHOT` com o caminho absoluto do arquivo JSON.
 
+Rode `pnpm format` na raiz do repositório para formatar Rust, Svelte, CSS e TypeScript.
+
 ## Traduzir mensagens
 
 Os arquivos JSON em `locales/` associam cada texto em português do Brasil à

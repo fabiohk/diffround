@@ -47,6 +47,25 @@ flowchart TD
 - **Demo no site**: interface estática e dados fictícios; nenhum token ou
   conector real é configurado pelo site.
 
+## Acompanhe um PR pelo código
+
+Comece com `diffround inbox now --demo`. Para entender por que um PR aparece
+nessa fila, siga estas decisões na ordem.
+
+1. A [validação do snapshot](crates/core/src/snapshot.rs) transforma os dados
+   do provedor em um `Snapshot`. Comece em `normalize` para ver quais dados
+   o motor aceita.
+2. A [classificação](crates/core/src/lib.rs) decide se o PR precisa da primeira
+   revisão ou de outra rodada. Leia `Change::classify` antes das funções que
+   comparam commits e verificam o histórico de revisões.
+3. As [linhas da fila](crates/core/src/workspace.rs) combinam essa decisão com as
+   ações do autor e as marcas locais. Veja `section_and_group` se o PR aparecer
+   no grupo errado.
+4. A [saída da CLI](crates/cli/src/output.rs) mostra a fila no terminal.
+   O dashboard recebe as linhas do [servidor local](crates/cli/src/server.rs)
+   ou do [motor offline](crates/browser/src/lib.rs). Os [filtros](apps/dashboard/src/queue.ts)
+   e a [lista agrupada](apps/dashboard/src/QueueGroups.svelte) controlam a exibição.
+
 ## Distribuição
 
 A feature `dashboard` inclui o servidor Axum e os arquivos compilados

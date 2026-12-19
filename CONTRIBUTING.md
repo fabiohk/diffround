@@ -53,6 +53,8 @@ blocked, runs Rust tests, and checks the dashboard served by the CLI.
 To test both modes with a local snapshot of public repositories, set
 `DIFFROUND_PUBLIC_SNAPSHOT` to the absolute path of the JSON file.
 
+Run `pnpm format` from the repository root to format Rust, Svelte, CSS, and TypeScript.
+
 ## Translating messages
 
 The JSON files under `locales/` map Brazilian Portuguese source text to
