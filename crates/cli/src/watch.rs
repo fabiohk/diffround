@@ -1,4 +1,6 @@
-use crate::{Args, agents, load, rows};
+//! The CLI and MCP share polling and round identity. Each caller supplies
+//! its own cancellation, error handling, and delivery policy.
+use crate::{Args, agents, load, output, rows};
 use anyhow::{Result, ensure};
 use diffround_core::i18n::tr;
 use serde_json::{Value, json};
@@ -8,40 +10,101 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn seconds(raw: &str) -> Option<u64> {
-    let s = raw.trim();
-    let (factor, n) = match s.as_bytes().last()? {
-        b'h' => (3600, &s[..s.len() - 1]),
-        b'm' => (60, &s[..s.len() - 1]),
-        b's' => (1, &s[..s.len() - 1]),
-        _ => (1, s),
+fn parse_seconds(raw: &str) -> Option<u64> {
+    let value = raw.trim();
+    let (digits, multiplier) = match value.as_bytes().last()? {
+        b'h' => (&value[..value.len() - 1], 3600),
+        b'm' => (&value[..value.len() - 1], 60),
+        b's' => (&value[..value.len() - 1], 1),
+        _ => (value, 1),
     };
-    if n.len() > 6 || !n.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.len() > 6 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    Some(n.parse::<u64>().ok()? * factor)
+    Some(digits.parse::<u64>().ok()? * multiplier)
 }
 
-fn token(p: &Value) -> String {
-    let head = p["head"].as_str().filter(|s| !s.is_empty()).unwrap_or("?");
-    let mut key = format!("{}@{head}", p["key"].as_str().unwrap_or_default());
-    if p["yours"] == true {
-        key.push(':');
-        key.push_str(p["step"]["kind"].as_str().unwrap_or_default())
+// Author actions can change without a new commit, for example when CI finishes.
+fn round_token(row: &Value) -> String {
+    let head = row["head"]
+        .as_str()
+        .filter(|sha| !sha.is_empty())
+        .unwrap_or("?");
+    let id = row["key"].as_str().unwrap_or_default();
+    if row["yours"] == true {
+        let step = row["step"]["kind"].as_str().unwrap_or_default();
+        format!("{id}@{head}:{step}")
+    } else {
+        format!("{id}@{head}")
     }
-    key
 }
 
 pub(crate) struct Poll {
     pub interval: u64,
     pub timeout: Option<u64>,
     pub reviews: bool,
+    /// With --new, remember the first successful batch without emitting it.
     pub fresh: bool,
     pub seen: HashSet<String>,
 }
 
 impl Poll {
-    // A read failure must not consume the baseline or reset the seen set.
+    fn from_args(args: &Args) -> Result<Self> {
+        let interval = parse_seconds(args.interval.as_deref().unwrap_or("120")).unwrap_or(0);
+        ensure!(
+            (30..=3600).contains(&interval),
+            "--interval vai de 30s a 1h, como 90, 2m ou 15m."
+        );
+        let timeout = args
+            .timeout
+            .as_deref()
+            .map(|raw| parse_seconds(raw).unwrap_or(0));
+        ensure!(
+            timeout.is_none_or(|seconds| (1..=86400).contains(&seconds)),
+            "--timeout vai de 1s a 24h, como 30m ou 2h."
+        );
+        Ok(Self {
+            interval,
+            timeout,
+            seen: HashSet::new(),
+            fresh: args.new,
+            reviews: args.reviews,
+        })
+    }
+
+    fn next_delay(&self, failures: u32, elapsed: Duration) -> Duration {
+        // Double the interval on the first three failures. Never sleep over 15 minutes.
+        let multiplier = 2_u64.pow(failures.min(3));
+        let delay = Duration::from_secs((self.interval * multiplier).min(900));
+        match self.timeout {
+            Some(limit) => delay.min(Duration::from_secs(limit).saturating_sub(elapsed)),
+            None => delay,
+        }
+    }
+
+    fn process_batch(
+        &mut self,
+        batch: &[Value],
+        emit: &mut impl FnMut(&Value, &str) -> Result<bool>,
+    ) -> Result<bool> {
+        for row in batch {
+            if row["section"] != "now" || (self.reviews && row["yours"] == true) {
+                continue;
+            }
+            let token = round_token(row);
+            let first_seen = self.seen.insert(token.clone());
+            if self.fresh || !first_seen {
+                continue;
+            }
+            if emit(row, &token)? {
+                return Ok(true);
+            }
+        }
+        self.fresh = false;
+        Ok(false)
+    }
+
+    /// Returns true when the caller accepts a round, false on timeout or cancellation.
     pub fn wait(
         mut self,
         args: &Args,
@@ -52,29 +115,19 @@ impl Poll {
         let start = Instant::now();
         let mut failures = 0u32;
         loop {
-            match load(args).and_then(|s| rows(args, &s)) {
+            match load(args).and_then(|snapshot| rows(args, &snapshot)) {
                 Ok(batch) => {
                     failures = 0;
-                    for p in batch {
-                        if p["section"] != "now" || self.reviews && p["yours"] == true {
-                            continue;
-                        }
-                        let key = token(&p);
-                        if self.seen.insert(key.clone()) && !self.fresh && emit(&p, &key)? {
-                            return Ok(true);
-                        }
+                    if self.process_batch(&batch, &mut emit)? {
+                        return Ok(true);
                     }
-                    self.fresh = false;
                 }
-                Err(e) => {
+                Err(error) => {
                     failures = failures.saturating_add(1);
-                    on_error(e, failures)
+                    on_error(error, failures);
                 }
             }
-            let mut delay = Duration::from_secs((self.interval << failures.min(3)).min(900));
-            if let Some(limit) = self.timeout {
-                delay = delay.min(Duration::from_secs(limit).saturating_sub(start.elapsed()));
-            }
+            let delay = self.next_delay(failures, start.elapsed());
             if delay.is_zero() || !sleep(delay) {
                 return Ok(false);
             }
@@ -82,118 +135,163 @@ impl Poll {
     }
 }
 
-pub fn event(p: &Value, key: &str, field: &str) -> Result<Value> {
-    let mut out = json!({"round":key,"id":p["key"],"group":p["group"],"title":p["title"],"reason":p["reason"],"ci":p["ci"]});
-    if p["group"] == "mine" {
-        out["authorStep"] = json!({"kind":p["step"]["kind"],"text":p["step"]["text"]});
+pub fn event(row: &Value, token: &str, prompt_field: &str) -> Result<Value> {
+    let mut event = json!({
+        "round": token,
+        "id": row["key"],
+        "group": row["group"],
+        "title": row["title"],
+        "reason": row["reason"],
+        "ci": row["ci"],
+    });
+    if row["group"] == "mine" {
+        event["authorStep"] = json!({
+            "kind": row["step"]["kind"],
+            "text": row["step"]["text"],
+        });
     } else {
-        out[field] = json!(agents::brief(p, false)?)
+        event[prompt_field] = json!(agents::brief(row, false)?);
     }
-    Ok(out)
+    Ok(event)
+}
+
+fn print_watch_settings(poll: &Poll) {
+    let baseline = if poll.fresh {
+        "Esperando a próxima rodada de revisão."
+    } else {
+        "Esperando a próxima rodada de revisão, começando pelo que já está em Agora."
+    };
+    let period = if poll.interval.is_multiple_of(60) {
+        format!("{} min", poll.interval / 60)
+    } else {
+        format!("{} s", poll.interval)
+    };
+    eprintln!(
+        "{} {}",
+        tr(baseline),
+        tr(&format!("Confere a cada {period}. Ctrl+C para parar."))
+    );
+}
+
+fn timestamp() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn print_round(args: &Args, row: &Value, token: &str) -> Result<()> {
+    if args.json {
+        let mut message = event(row, token, "brief")?;
+        message["event"] = json!("round");
+        message["at"] = json!(timestamp());
+        message["head"] = row["head"].clone();
+        println!("{message}");
+        return Ok(());
+    }
+
+    let label = tr(match row["group"].as_str() {
+        Some("mine") => "Seu PR pede você",
+        Some("returning") => "Voltou pra você",
+        _ => "Revisão nova pra você",
+    });
+    let id = row["key"].as_str().unwrap_or_default();
+    let next_action = if row["group"] == "mine" {
+        tr(row["step"]["text"].as_str().unwrap_or_default())
+    } else {
+        format!("diffround open {id}")
+    };
+    let title = output::title(args, row["title"].as_str().unwrap_or_default());
+    println!("{label}  {id}  {title}\n  {next_action}");
+    Ok(())
 }
 
 pub fn run(args: &Args) -> Result<()> {
-    let interval = seconds(args.interval.as_deref().unwrap_or("120")).unwrap_or(0);
-    ensure!(
-        (30..=3600).contains(&interval),
-        "--interval vai de 30s a 1h, como 90, 2m ou 15m."
-    );
-    let timeout = args.timeout.as_deref().map(|s| seconds(s).unwrap_or(0));
-    ensure!(
-        timeout.is_none_or(|n| (1..=86400).contains(&n)),
-        "--timeout vai de 1s a 24h, como 30m ou 2h."
-    );
+    let poll = Poll::from_args(args)?;
     if !args.json {
-        let baseline = if args.new {
-            "Esperando a próxima rodada de revisão."
-        } else {
-            "Esperando a próxima rodada de revisão, começando pelo que já está em Agora."
-        };
-        let period = if interval % 60 == 0 {
-            format!("{} min", interval / 60)
-        } else {
-            format!("{interval} s")
-        };
-        eprintln!(
-            "{} {}",
-            tr(baseline),
-            tr(&format!("Confere a cada {period}. Ctrl+C para parar."))
-        );
+        print_watch_settings(&poll);
     }
-    let poll = Poll {
-        interval,
-        timeout,
-        seen: HashSet::new(),
-        fresh: args.new,
-        reviews: args.reviews,
-    };
-    let now = || chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let found = poll.wait(
         args,
-        |d| {
-            thread::sleep(d);
+        |delay| {
+            thread::sleep(delay);
             true
         },
-        |e, n| {
+        |error, failures| {
             let retry = tr(&format!(
-                "Não consegui ler as origens agora ({n}ª vez seguida). Tento de novo em instantes."
+                "Não consegui ler as origens agora ({failures}ª vez seguida). Tento de novo em instantes."
             ));
-            eprintln!("{retry} {}", tr(&e.to_string()));
+            eprintln!("{retry} {}", tr(&error.to_string()));
         },
-        |p, key| {
-            if args.json {
-                let mut msg = event(p, key, "brief")?;
-                msg["event"] = json!("round");
-                msg["at"] = json!(now());
-                msg["head"] = p["head"].clone();
-                println!("{msg}");
-            } else {
-                let label = tr(match p["group"].as_str() {
-                    Some("mine") => "Seu PR pede você",
-                    Some("returning") => "Voltou pra você",
-                    _ => "Revisão nova pra você",
-                });
-                let id = p["key"].as_str().unwrap_or_default();
-                let next = if p["group"] == "mine" {
-                    tr(p["step"]["text"].as_str().unwrap_or_default())
-                } else {
-                    format!("diffround open {id}")
-                };
-                let title = crate::output::title(args, p["title"].as_str().unwrap_or_default());
-                println!("{label}  {id}  {title}\n  {next}");
-            }
+        |row, token| {
+            print_round(args, row, token)?;
             Ok(args.once)
         },
     )?;
-    if !found {
-        if args.json {
-            println!("{}", json!({"event":"timeout","at":now()}))
-        } else {
-            println!("{}", tr("Nenhuma rodada nova no tempo pedido."))
-        }
-        std::process::exit(2)
+    if found {
+        return Ok(());
     }
-    Ok(())
+    if args.json {
+        println!("{}", json!({ "event": "timeout", "at": timestamp() }));
+    } else {
+        println!("{}", tr("Nenhuma rodada nova no tempo pedido."));
+    }
+    std::process::exit(2)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn durations() {
-        for (s, n) in [("90", 90), ("30s", 30), ("5m", 300), ("2h", 7200)] {
-            assert_eq!(seconds(s), Some(n))
+        for (raw, expected) in [("90", 90), ("30s", 30), ("5m", 300), ("2h", 7200)] {
+            assert_eq!(parse_seconds(raw), Some(expected));
         }
-        for s in ["", "1ms", "1000000", "2.5m", "+1", "h"] {
-            assert_eq!(seconds(s), None)
+        for raw in ["", "1ms", "1000000", "2.5m", "+1", "h"] {
+            assert_eq!(parse_seconds(raw), None);
         }
     }
+
     #[test]
     fn round_identity() {
-        let mut p = json!({"key":"x","head":"a"});
-        assert_eq!(token(&p), "x@a");
-        p["yours"] = json!(true);
-        p["step"] = json!({"kind":"ci"});
-        assert_eq!(token(&p), "x@a:ci");
+        let mut row = json!({ "key": "x", "head": "a" });
+        assert_eq!(round_token(&row), "x@a");
+        row["yours"] = json!(true);
+        row["step"] = json!({ "kind": "ci" });
+        assert_eq!(round_token(&row), "x@a:ci");
+    }
+
+    #[test]
+    fn new_only_skips_existing_rounds_and_reports_each_new_head_once() -> Result<()> {
+        let mut poll = Poll::from_args(&Args {
+            new: true,
+            ..Args::default()
+        })?;
+        let mut batch = [json!({ "section": "now", "key": "x", "head": "a" })];
+        let mut tokens = Vec::new();
+        let mut emit = |_: &Value, token: &str| {
+            tokens.push(token.to_owned());
+            Ok(false)
+        };
+        poll.process_batch(&batch, &mut emit)?;
+        poll.process_batch(&batch, &mut emit)?;
+        batch[0]["head"] = json!("b");
+        poll.process_batch(&batch, &mut emit)?;
+        poll.process_batch(&batch, &mut emit)?;
+        assert_eq!(tokens, ["x@b"]);
+        Ok(())
+    }
+
+    #[test]
+    fn backoff_respects_polling_cap_and_remaining_time() -> Result<()> {
+        let mut poll = Poll::from_args(&Args::default())?;
+        assert_eq!(poll.next_delay(0, Duration::ZERO), Duration::from_secs(120));
+        assert_eq!(poll.next_delay(1, Duration::ZERO), Duration::from_secs(240));
+        assert_eq!(poll.next_delay(4, Duration::ZERO), Duration::from_secs(900));
+        poll.timeout = Some(30);
+        assert_eq!(
+            poll.next_delay(2, Duration::from_secs(25)),
+            Duration::from_secs(5)
+        );
+        assert_eq!(poll.next_delay(2, Duration::from_secs(31)), Duration::ZERO);
+        Ok(())
     }
 }

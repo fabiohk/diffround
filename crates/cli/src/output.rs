@@ -1,177 +1,225 @@
-use super::*;
-use diffround_core::i18n::tr;
-use diffround_core::workspace;
-use diffround_core::workspace::checklist;
-use serde_json::Value as V;
-fn text(v: &V) -> &str {
-    v.as_str().unwrap_or_default()
+//! CLI views share the same rows but expose different JSON contracts.
+//! Translate only the display path so JSON remains stable across languages.
+use crate::{Args, agents, marks};
+use anyhow::{Context, Result, ensure};
+use diffround_core::{
+    Row, Snapshot,
+    i18n::{language, tr},
+    queue, workspace,
+};
+use serde_json::{Value, json};
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
 }
-// Only bundled demo titles are translatable. Preserve titles from providers and snapshots.
+
 pub(crate) fn title(args: &Args, raw: &str) -> String {
+    // Only bundled demo titles are translatable.
     if args.demo { tr(raw) } else { raw.to_owned() }
 }
-fn print_json(v: impl Into<V>) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(&v.into())?);
+
+fn print_json(value: impl Into<Value>) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(&value.into())?);
     Ok(())
 }
-fn lines(lines: Vec<String>, empty: &str) {
+
+fn print_lines(lines: Vec<String>, empty_message: &str) {
     if lines.is_empty() {
-        println!("{}", tr(empty))
+        println!("{}", tr(empty_message));
     } else {
-        println!("{}", lines.join("\n"))
+        println!("{}", lines.join("\n"));
     }
 }
 
-pub fn list(a: &Args, data: &Snapshot) -> Result<()> {
-    let lanes = ["again", "first", "author", "other"];
-    let labels = [
-        "Voltou pra mim",
-        "Sem primeira revisão",
-        "Esperando o autor",
-        "Fora da fila",
-    ];
-    let priority = |lane: &str| lanes.iter().position(|l| *l == lane).unwrap();
-    let mut rows = diffround_core::queue(data, &a.filters()).map_err(anyhow::Error::msg)?;
-    rows.retain(|p| {
-        !a.lane.is_empty() || priority(p.lane) < if a.command == "next" { 2 } else { 3 }
+fn lane_priority(lane: &str) -> u8 {
+    match lane {
+        "again" => 0,
+        "first" => 1,
+        "author" => 2,
+        _ => 3,
+    }
+}
+
+fn lane_label(lane: &str) -> String {
+    tr(match lane {
+        "again" => "Voltou pra mim",
+        "first" => "Sem primeira revisão",
+        "author" => "Esperando o autor",
+        _ => "Fora da fila",
+    })
+}
+
+pub fn list(args: &Args, snapshot: &Snapshot) -> Result<()> {
+    let mut rows = queue(snapshot, &args.filters()).map_err(anyhow::Error::msg)?;
+    let next_only = args.command == "next";
+    // An explicit --lane takes precedence over both commands' default lanes.
+    if args.lane.is_empty() {
+        rows.retain(|row| match row.lane {
+            "again" | "first" => true,
+            "author" => !next_only,
+            _ => false,
+        });
+    }
+    rows.sort_by_key(|row| lane_priority(row.lane));
+    if next_only {
+        rows.truncate(1);
+    }
+    if args.json {
+        return print_json(rows.iter().map(list_json).collect::<Vec<_>>());
+    }
+
+    let lines = rows.iter().map(|row| {
+        let change = row.change;
+        format!(
+            "{} #{}  {}\n  {} · {}",
+            change.repo,
+            change.number,
+            title(args, &change.title),
+            lane_label(row.lane),
+            tr(row.reason)
+        )
     });
-    rows.sort_by_key(|r| priority(r.lane));
-    if a.command == "next" {
-        rows.truncate(1)
-    }
-    if a.json {
-        return print_json(
-            rows.iter()
-                .map(|r| {
-                    let mut p = json!(r.change);
-                    let o = p.as_object_mut().unwrap();
-                    o.remove("reviews");
-                    o.remove("linearCommits");
-                    p["lane"] = json!(r.lane);
-                    p["reason"] = json!(r.reason);
-                    p
-                })
-                .collect::<Vec<_>>(),
-        );
-    }
-    lines(
-        rows.iter()
-            .map(|r| {
-                let p = r.change;
-                format!(
-                    "{} #{}  {}\n  {} · {}",
-                    p.repo,
-                    p.number,
-                    title(a, &p.title),
-                    tr(labels[priority(r.lane)]),
-                    tr(r.reason)
-                )
-            })
-            .collect(),
-        "Nenhuma mudança nesta seleção.",
-    );
+    print_lines(lines.collect(), "Nenhuma mudança nesta seleção.");
     Ok(())
 }
 
-fn step(v: &mut V, p: &V) {
-    if !p["step"].is_null() {
-        let mut s = p["step"].clone();
-        s.as_object_mut().unwrap().remove("label");
-        v["authorStep"] = s
-    }
+fn list_json(row: &Row<'_>) -> Value {
+    let mut change = json!(row.change);
+    let fields = change
+        .as_object_mut()
+        .expect("a change serializes as an object");
+    fields.remove("reviews");
+    fields.remove("linearCommits");
+    change["lane"] = json!(row.lane);
+    change["reason"] = json!(row.reason);
+    change
 }
-pub fn inbox(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
-    let section = a.params.first().map(String::as_str).unwrap_or("now");
+
+fn with_author_step(mut output: Value, row: &Value) -> Value {
+    if let Some(step) = row["step"].as_object() {
+        let mut fields = step.clone();
+        fields.remove("label");
+        output["authorStep"] = Value::Object(fields);
+    }
+    output
+}
+
+pub fn inbox(args: &Args, snapshot: &Snapshot, items: &[Value]) -> Result<()> {
+    let section = args.params.first().map(String::as_str).unwrap_or("now");
     if matches!(section, "take" | "return" | "hide" | "restore") {
-        ensure!(
-            a.connected(),
-            "Conecte um provedor antes de marcar a fila local."
-        );
-        ensure!(a.params.len() == 2, "Informe o ID da mudança.");
-        let target = &a.params[1];
-        let p = if target == "next" && section == "take" {
-            workspace::next(items)
-        } else {
-            let mut matches = items.iter().filter(|p| {
-                p["key"] == *target
-                    || format!("{}#{}", text(&p["repo"]), p["number"]).eq_ignore_ascii_case(target)
-            });
-            let first = matches.next();
-            ensure!(
-                matches.next().is_none(),
-                "Seleção ambígua. Informe origem@host/projeto#id."
-            );
-            first
-        }
-        .ok_or_else(|| anyhow::anyhow!("Nenhuma mudança corresponde a esse ID."))?;
-        ensure!(
-            section != "take"
-                || p["taken"] == true
-                || (p["pending"] == true && p["hidden"] == false),
-            "A revisão não está disponível na fila Agora."
-        );
-        marks::set(p, section)?;
-        if section == "take" && p["taken"] != true {
-            let _ = marks::trophies(items, Some(p));
-        }
-        if a.json {
-            return print_json(json!({"id":p["key"],"action":section}));
-        }
-        println!(
-            "{} · {}",
-            text(&p["key"]),
-            tr(match section {
-                "take" => "Em acompanhamento",
-                "return" => "Devolvida",
-                "hide" => "Ocultada",
-                _ => "Restaurada",
-            })
-        );
-        return Ok(());
+        return apply_mark(args, items, section);
     }
     ensure!(
-        a.params.len() <= 1 && matches!(section, "next" | "now" | "archive" | "watch"),
+        args.params.len() <= 1 && matches!(section, "next" | "now" | "archive" | "watch"),
         "Seção inválida."
     );
-    if a.connected() {
+    if args.connected() {
         let _ = marks::trophies(items, None);
     }
     if section == "next" {
-        let next = workspace::next(items);
-        if a.json {
-            return print_json(
-                next.map(|p| agents::context(data, p, a.source()))
-                    .unwrap_or(V::Null),
-            );
-        }
-        if let Some(p) = next {
-            println!("{}  {}", text(&p["key"]), title(a, text(&p["title"])))
-        } else {
-            println!("{}", tr("Nada para revisar."))
-        }
-        return Ok(());
+        return show_next(args, snapshot, items);
     }
-    let selected = items.iter().filter(|p| p["section"] == section);
-    if a.json {
-        return print_json(selected.map(|p|{let mut v=json!({"identity":p["identity"],"title":p["title"],"section":section,"ci":p["ci"]});step(&mut v,p);v}).collect::<Vec<_>>());
+
+    let selected = items.iter().filter(|row| row["section"] == section);
+    if args.json {
+        return print_json(selected.map(inbox_json).collect::<Vec<_>>());
     }
-    lines(
-        selected
-            .map(|p| {
-                let mut line = format!("{}  {}", text(&p["key"]), title(a, text(&p["title"])));
-                if !p["step"].is_null() {
-                    line += &format!("\n  {} · {}", tr("Seu PR"), tr(text(&p["step"]["text"])))
-                }
-                line
-            })
-            .collect(),
-        "Nenhuma mudança nesta visão.",
-    );
+
+    let lines = selected.map(|row| {
+        let mut line = row_title(args, row);
+        if !row["step"].is_null() {
+            line += &format!("\n  {} · {}", tr("Seu PR"), tr(text(&row["step"]["text"])));
+        }
+        line
+    });
+    print_lines(lines.collect(), "Nenhuma mudança nesta visão.");
     Ok(())
 }
+
+fn row_title(args: &Args, row: &Value) -> String {
+    format!(
+        "{}  {}",
+        text(&row["key"]),
+        title(args, text(&row["title"]))
+    )
+}
+
+fn inbox_json(row: &Value) -> Value {
+    let summary = json!({
+        "identity": row["identity"],
+        "title": row["title"],
+        "section": row["section"],
+        "ci": row["ci"],
+    });
+    with_author_step(summary, row)
+}
+
+fn show_next(args: &Args, snapshot: &Snapshot, items: &[Value]) -> Result<()> {
+    let next = workspace::next(items);
+    if args.json {
+        let context = next.map(|row| agents::context(snapshot, row, args.source()));
+        return print_json(context.unwrap_or(Value::Null));
+    }
+    match next {
+        Some(row) => println!("{}", row_title(args, row)),
+        None => println!("{}", tr("Nada para revisar.")),
+    }
+    Ok(())
+}
+
+fn mark_target<'a>(items: &'a [Value], action: &str, target: &str) -> Result<&'a Value> {
+    let selected = if action == "take" && target == "next" {
+        workspace::next(items)
+    } else {
+        let mut matches = items.iter().filter(|row| {
+            row["key"] == target
+                || format!("{}#{}", text(&row["repo"]), row["number"]).eq_ignore_ascii_case(target)
+        });
+        let first = matches.next();
+        ensure!(
+            matches.next().is_none(),
+            "Seleção ambígua. Informe origem@host/projeto#id."
+        );
+        first
+    };
+    selected.context("Nenhuma mudança corresponde a esse ID.")
+}
+
+fn apply_mark(args: &Args, items: &[Value], action: &str) -> Result<()> {
+    ensure!(
+        args.connected(),
+        "Conecte um provedor antes de marcar a fila local."
+    );
+    ensure!(args.params.len() == 2, "Informe o ID da mudança.");
+    let row = mark_target(items, action, &args.params[1])?;
+    let starting_review = action == "take" && row["taken"] != true;
+    if starting_review {
+        ensure!(
+            row["pending"] == true && row["hidden"] == false,
+            "A revisão não está disponível na fila Agora."
+        );
+    }
+
+    marks::set(row, action)?;
+    if starting_review {
+        let _ = marks::trophies(items, Some(row));
+    }
+    if args.json {
+        return print_json(json!({ "id": row["key"], "action": action }));
+    }
+    let confirmation = match action {
+        "take" => "Em acompanhamento",
+        "return" => "Devolvida",
+        "hide" => "Ocultada",
+        _ => "Restaurada",
+    };
+    println!("{} · {}", text(&row["key"]), tr(confirmation));
+    Ok(())
+}
+
 // Metrics keep DD/MM in JSON. Spell out the month in English to avoid ambiguity.
 fn metric_label(label: &str) -> String {
-    if diffround_core::i18n::language() == "en"
+    if language() == "en"
         && let Some((day, month)) = label.split_once('/')
         && let Ok(month) = month.parse::<u8>()
         && let Ok(month) = chrono::Month::try_from(month)
@@ -181,62 +229,78 @@ fn metric_label(label: &str) -> String {
     tr(label)
 }
 
-pub fn view(a: &Args, data: &Snapshot, items: &[V]) -> Result<()> {
-    if a.command == "metrics" {
-        let m = workspace::metrics(data, items);
-        if a.json {
-            return print_json(m);
-        }
-        for r in std::iter::once(&m["recent"]).chain(m["weeks"].as_array().unwrap()) {
-            println!(
-                "{} · {} {} · {} {}",
-                metric_label(text(&r["label"])),
-                r["opened"],
-                tr("abertos"),
-                r["reviewed"],
-                tr("revisados")
-            )
-        }
-        return Ok(());
+pub fn metrics(args: &Args, snapshot: &Snapshot, items: &[Value]) -> Result<()> {
+    let report = workspace::metrics(snapshot, items);
+    if args.json {
+        return print_json(report);
     }
-    let selected = items.iter().filter(|p| {
-        p["hidden"] == false
-            && match a.command.as_str() {
-                "review" => p["pending"] == true,
-                "active" => p["active"] == true && p["release"].is_null(),
-                "mine" => p["own"] == true && p["open"] == true,
-                "releases" => !p["release"].is_null() && p["open"] == true,
-                _ => p["approved"] == true,
-            }
-    });
-    if a.json {
-        return print_json(selected.map(|p|{let mut v=json!({"identity":p["identity"],"number":p["number"],"title":p["title"],"state":p["lane"],"ci":p["ci"],"approvals":p["approvals"].as_array().map(Vec::len),"size":p["size"],"release":checklist(p)});step(&mut v,p);v}).collect::<Vec<_>>());
+    let weeks = report["weeks"]
+        .as_array()
+        .expect("metrics include a weekly breakdown");
+    for period in std::iter::once(&report["recent"]).chain(weeks) {
+        println!(
+            "{} · {} {} · {} {}",
+            metric_label(text(&period["label"])),
+            period["opened"],
+            tr("abertos"),
+            period["reviewed"],
+            tr("revisados")
+        );
     }
-    lines(
-        selected
-            .map(|p| {
-                let mut line = format!(
-                    "{}  {} · CI: {}",
-                    text(&p["key"]),
-                    title(a, text(&p["title"])),
-                    text(&p["ci"])
-                );
-                let release = checklist(p);
-                if let Some(covered) = release["covered"].as_array() {
-                    line += &format!(
-                        " · {}/{} {}",
-                        covered.len(),
-                        release["total"],
-                        tr("cobertas")
-                    )
-                }
-                if !p["step"].is_null() {
-                    line += &format!(" · {}", tr(text(&p["step"]["text"])))
-                }
-                line
-            })
-            .collect(),
-        "Nenhuma mudança nesta seleção.",
-    );
     Ok(())
+}
+
+pub fn view(args: &Args, items: &[Value]) -> Result<()> {
+    let selected = items.iter().filter(|row| in_view(&args.command, row));
+    if args.json {
+        return print_json(selected.map(view_json).collect::<Vec<_>>());
+    }
+    let lines = selected.map(|row| view_line(args, row));
+    print_lines(lines.collect(), "Nenhuma mudança nesta seleção.");
+    Ok(())
+}
+
+fn in_view(command: &str, row: &Value) -> bool {
+    if row["hidden"] != false {
+        return false;
+    }
+    match command {
+        "review" => row["pending"] == true,
+        "active" => row["active"] == true && row["release"].is_null(),
+        "mine" => row["own"] == true && row["open"] == true,
+        "releases" => !row["release"].is_null() && row["open"] == true,
+        "approved" => row["approved"] == true,
+        _ => unreachable!("unknown view {command}"),
+    }
+}
+
+fn view_json(row: &Value) -> Value {
+    let summary = json!({
+        "identity": row["identity"],
+        "number": row["number"],
+        "title": row["title"],
+        "state": row["lane"],
+        "ci": row["ci"],
+        "approvals": row["approvals"].as_array().map(Vec::len),
+        "size": row["size"],
+        "release": workspace::checklist(row),
+    });
+    with_author_step(summary, row)
+}
+
+fn view_line(args: &Args, row: &Value) -> String {
+    let mut line = format!("{} · CI: {}", row_title(args, row), text(&row["ci"]));
+    let release = workspace::checklist(row);
+    if let Some(covered) = release["covered"].as_array() {
+        line += &format!(
+            " · {}/{} {}",
+            covered.len(),
+            release["total"],
+            tr("cobertas")
+        );
+    }
+    if !row["step"].is_null() {
+        line += &format!(" · {}", tr(text(&row["step"]["text"])));
+    }
+    line
 }

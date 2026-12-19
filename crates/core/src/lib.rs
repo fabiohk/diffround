@@ -1,9 +1,14 @@
 //! Review decisions for normalized DiffRound snapshots.
-pub mod i18n;
 use chrono::DateTime;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, serde::Serialize)]
+pub mod agents;
+pub mod i18n;
+pub mod snapshot;
+pub mod trophies;
+pub mod workspace;
+
+#[derive(Deserialize, Serialize)]
 pub struct Snapshot {
     #[serde(default, rename = "asOf")]
     pub as_of: String,
@@ -11,7 +16,7 @@ pub struct Snapshot {
     pub prs: Vec<Change>,
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
     #[serde(flatten)]
@@ -35,7 +40,7 @@ pub struct Change {
     pub created_at: String,
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub by: String,
@@ -61,24 +66,106 @@ pub struct Row<'a> {
     pub reason: &'static str,
 }
 
-fn stamp(value: &str) -> i64 {
+fn timestamp_ms(value: &str) -> i64 {
     DateTime::parse_from_rfc3339(value)
-        .map(|d| d.timestamp_millis())
+        .map(|date| date.timestamp_millis())
         .unwrap_or(0)
 }
 
-fn actor(value: &str) -> String {
+fn normalized_login(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
+enum ReviewHistory<'a> {
+    NoHumanActivity,
+    NoCurrentViewerReview,
+    LastViewerDecision(&'a Review),
+}
+
+enum HeadComparison {
+    SameCommit,
+    NewCommits,
+    Unknown,
+}
+
 impl Change {
+    fn key(&self) -> String {
+        let id = self.extra["identity"]["id"].as_str().unwrap_or_default();
+        format!("{}/{}#{id}", self.instance, self.repo)
+    }
+
     fn ready_since(&self) -> i64 {
-        [stamp(&self.ready_at), stamp(&self.created_at)]
+        // Changes without a usable timestamp sort after all dated changes.
+        [timestamp_ms(&self.ready_at), timestamp_ms(&self.created_at)]
             .into_iter()
-            .find(|t| *t != 0)
+            .find(|time| *time != 0)
             .unwrap_or(i64::MAX)
     }
 
+    fn viewer_login(&self, snapshot: &Snapshot) -> String {
+        normalized_login(self.viewer.as_deref().unwrap_or(&snapshot.viewer))
+    }
+
+    fn requests_review_from(&self, viewer: &str) -> bool {
+        self.reviewers
+            .iter()
+            .any(|name| normalized_login(name) == viewer)
+    }
+
+    fn review_history(&self, author: &str, viewer: &str) -> ReviewHistory<'_> {
+        let mut has_human_review = false;
+        let mut latest: Option<&Review> = None;
+        for review in &self.reviews {
+            let reviewer = normalized_login(&review.by);
+            if review.actor_type != "human" || reviewer.is_empty() || reviewer == author {
+                continue;
+            }
+            if !matches!(
+                review.state.as_str(),
+                "APPROVED" | "COMMENTED" | "CHANGES_REQUESTED" | "DISMISSED"
+            ) {
+                continue;
+            }
+
+            has_human_review = true;
+            // Keep the provider's first entry on timestamp ties.
+            if reviewer == viewer
+                && latest.is_none_or(|old| timestamp_ms(&review.at) > timestamp_ms(&old.at))
+            {
+                latest = Some(review);
+            }
+        }
+
+        // A dismissal supersedes the viewer's earlier review, but it still
+        // establishes that a person has already reviewed the change.
+        match latest {
+            Some(review) if review.state != "DISMISSED" => {
+                ReviewHistory::LastViewerDecision(review)
+            }
+            _ if has_human_review => ReviewHistory::NoCurrentViewerReview,
+            _ => ReviewHistory::NoHumanActivity,
+        }
+    }
+
+    fn compare_head(&self, review: &Review) -> HeadComparison {
+        let reviewed = review.commit.as_deref().unwrap_or_default();
+        if reviewed.is_empty() || self.head.is_empty() {
+            return HeadComparison::Unknown;
+        }
+        if reviewed == self.head {
+            return HeadComparison::SameCommit;
+        }
+
+        // Different hashes alone cannot establish ancestry after a force push.
+        let position = |hash: &str| self.linear_commits.iter().position(|commit| commit == hash);
+        match (position(reviewed), position(&self.head)) {
+            (Some(previous), Some(current)) if previous < current => HeadComparison::NewCommits,
+            _ => HeadComparison::Unknown,
+        }
+    }
+
+    /// Decide the review lane from provider evidence alone. Local marks and
+    /// author actions affect the workspace section later.
     pub fn classify(&self, viewer: &str) -> Row<'_> {
         let row = |lane, reason| Row {
             change: self,
@@ -86,8 +173,9 @@ impl Change {
             reason,
         };
         let other = |reason| row("other", reason);
-        let author = actor(&self.author);
-        let viewer = actor(viewer);
+        let author = normalized_login(&self.author);
+        let viewer = normalized_login(viewer);
+
         if self.draft.is_none() || author.is_empty() {
             return other("Autoria ou estado de rascunho não confirmado.");
         }
@@ -103,112 +191,105 @@ impl Change {
         if !self.reviews_complete {
             return other("Histórico de revisões incompleto.");
         }
-        let mut human = false;
-        let mut latest: Option<&Review> = None;
-        for review in &self.reviews {
-            let by = actor(&review.by);
-            if review.actor_type != "human"
-                || by.is_empty()
-                || by == author
-                || !matches!(
-                    review.state.as_str(),
-                    "APPROVED" | "COMMENTED" | "CHANGES_REQUESTED" | "DISMISSED"
-                )
-            {
-                continue;
+
+        let last = match self.review_history(&author, &viewer) {
+            ReviewHistory::NoHumanActivity => {
+                return row("first", "Ainda não houve revisão humana nesta mudança.");
             }
-            human = true;
-            // Keep the provider's first entry on timestamp ties.
-            if by == viewer && latest.is_none_or(|old| stamp(&review.at) > stamp(&old.at)) {
-                latest = Some(review)
+            ReviewHistory::NoCurrentViewerReview => {
+                return other("Já houve revisão humana de outra pessoa.");
             }
-        }
-        let Some(last) = latest.filter(|r| r.state != "DISMISSED") else {
-            return if human {
-                other("Já houve revisão humana de outra pessoa.")
-            } else {
-                row("first", "Ainda não houve revisão humana nesta mudança.")
-            };
+            ReviewHistory::LastViewerDecision(review) => review,
         };
-        if self.reviewers.iter().any(|name| actor(name) == viewer) {
+        if self.requests_review_from(&viewer) {
             return row("again", "Pediram sua revisão de novo.");
         }
-        let commit = last.commit.as_deref().unwrap_or_default();
-        let index = |id: &str| self.linear_commits.iter().position(|c| c == id);
-        if commit.is_empty()
-            || self.head.is_empty()
-            || (commit != self.head
-                && !matches!((index(commit),index(&self.head)),(Some(a),Some(b)) if a<b))
-        {
-            return other("Não foi possível confirmar o que mudou desde sua revisão.");
+        match self.compare_head(last) {
+            HeadComparison::Unknown => {
+                other("Não foi possível confirmar o que mudou desde sua revisão.")
+            }
+            HeadComparison::NewCommits => {
+                row("again", "Há commits novos desde a sua última revisão.")
+            }
+            HeadComparison::SameCommit if last.state == "CHANGES_REQUESTED" => {
+                row("author", "Você pediu mudanças e não há commits novos.")
+            }
+            HeadComparison::SameCommit => other("Você já revisou o commit atual."),
         }
-        if commit != self.head {
-            return row("again", "Há commits novos desde a sua última revisão.");
-        }
-        if last.state == "CHANGES_REQUESTED" {
-            return row("author", "Você pediu mudanças e não há commits novos.");
-        }
-        other("Você já revisou o commit atual.")
     }
 }
 
-// Normalized project and instance IDs use ASCII. Node's default collation
-// compares punctuation before digits, then letters, resolving case last.
+// Stable ordering for ASCII project and instance IDs. Compare punctuation
+// before digits, then letters, resolving case last.
 fn identifier_key(value: &str) -> (Vec<u8>, Vec<bool>) {
     let primary = value
         .bytes()
-        .map(|b| match b {
+        .map(|byte| match byte {
             b'_' => 0,
             b'-' => 1,
             b':' => 2,
             b'.' => 3,
             b'@' => 4,
             b'/' => 5,
-            _ => b.to_ascii_lowercase(),
+            _ => byte.to_ascii_lowercase(),
         })
         .collect();
-    (
-        primary,
-        value.bytes().map(|b| b.is_ascii_uppercase()).collect(),
-    )
+    let uppercase = value
+        .bytes()
+        .map(|byte| byte.is_ascii_uppercase())
+        .collect();
+    (primary, uppercase)
 }
 
-pub fn queue<'a>(data: &'a Snapshot, f: &Filters) -> Result<Vec<Row<'a>>, &'static str> {
-    if data.viewer.trim().is_empty() {
+fn matches_filter(filter: &str, value: &str) -> bool {
+    filter.is_empty() || filter == value
+}
+
+impl Filters {
+    fn includes(&self, change: &Change, query: &str) -> bool {
+        if !matches_filter(&self.origin, &change.instance)
+            || !matches_filter(&self.repo, &change.repo)
+            || !matches_filter(&self.stack, &change.stack)
+        {
+            return false;
+        }
+        if query.is_empty() {
+            return true;
+        }
+        format!(
+            "{} #{} {} {} {} {}",
+            change.repo,
+            change.number,
+            change.title,
+            change.stack,
+            change.author,
+            change.author_label
+        )
+        .to_lowercase()
+        .contains(query)
+    }
+}
+
+pub fn queue<'a>(snapshot: &'a Snapshot, filters: &Filters) -> Result<Vec<Row<'a>>, &'static str> {
+    if snapshot.viewer.trim().is_empty() {
         return Err("A pessoa revisora precisa ser definida.");
     }
-    let query = actor(&f.query);
-    let matches = |filter: &str, value: &str| filter.is_empty() || filter == value;
-    let mut rows: Vec<_> = data
+    let query = filters.query.trim().to_lowercase();
+    let mut rows: Vec<_> = snapshot
         .prs
         .iter()
-        .filter(|p| {
-            matches(&f.origin, &p.instance)
-                && matches(&f.repo, &p.repo)
-                && matches(&f.stack, &p.stack)
-                && (query.is_empty()
-                    || format!(
-                        "{} #{} {} {} {} {}",
-                        p.repo, p.number, p.title, p.stack, p.author, p.author_label
-                    )
-                    .to_lowercase()
-                    .contains(&query))
-        })
-        .map(|p| p.classify(p.viewer.as_deref().unwrap_or(&data.viewer)))
-        .filter(|r| matches(&f.lane, r.lane))
+        .filter(|change| filters.includes(change, &query))
+        .map(|change| change.classify(change.viewer.as_deref().unwrap_or(&snapshot.viewer)))
+        .filter(|row| matches_filter(&filters.lane, row.lane))
         .collect();
     rows.sort_by_cached_key(|row| {
-        let p = row.change;
+        let change = row.change;
         (
-            p.ready_since(),
-            identifier_key(&p.repo),
-            p.number,
-            identifier_key(&p.instance),
+            change.ready_since(),
+            identifier_key(&change.repo),
+            change.number,
+            identifier_key(&change.instance),
         )
     });
     Ok(rows)
 }
-pub mod agents;
-pub mod snapshot;
-pub mod trophies;
-pub mod workspace;

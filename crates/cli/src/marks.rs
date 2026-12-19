@@ -17,15 +17,17 @@ pub use rewards::{show, trophies};
 #[cfg(feature = "dashboard")]
 pub use rewards::{simulate, status};
 
+/// Read one extra byte so callers can distinguish an oversized file from
+/// a valid record with exactly the maximum length.
 fn private_read(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
-    let mut opts = OpenOptions::new();
-    opts.read(true);
+    let mut options = OpenOptions::new();
+    options.read(true);
     #[cfg(unix)]
-    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    let file = match opts.open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
     };
     let info = file.metadata()?;
     ensure!(info.is_file(), "Arquivo local inválido.");
@@ -46,35 +48,36 @@ fn private_write(path: &Path, data: &[u8]) -> Result<()> {
     builder.mode(0o700);
     builder.recursive(true).create(folder)?;
     ensure!(folder.symlink_metadata()?.is_dir(), "Pasta local inválida.");
-    let mut f = tempfile::NamedTempFile::new_in(folder)?;
-    f.write_all(data)?;
-    f.as_file().sync_all()?;
-    f.persist(path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
+    temporary.write_all(data)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
     Ok(())
 }
 
-fn base(folder: &Path, viewer: &str, key: &str) -> PathBuf {
-    let hash = Sha256::digest(serde_json::to_vec(&[viewer, key]).unwrap());
+/// Hash the JSON pair exactly as the original client did so old marks remain
+/// readable and different viewers never share a mark.
+fn mark_path(folder: &Path, viewer: &str, key: &str) -> PathBuf {
+    let identity = serde_json::to_vec(&[viewer, key]).unwrap();
+    let hash = Sha256::digest(identity);
     folder.join(format!("{hash:x}"))
 }
 
-pub fn read(data: &Snapshot) -> Result<Value> {
-    read_at(&directory()?.join("queue"), data)
+pub fn read(snapshot: &Snapshot) -> Result<Value> {
+    read_at(&directory()?.join("queue"), snapshot)
 }
-fn read_at(folder: &Path, data: &Snapshot) -> Result<Value> {
+
+fn read_at(folder: &Path, snapshot: &Snapshot) -> Result<Value> {
     let mut marks = json!({});
-    for change in &data.prs {
+    for change in &snapshot.prs {
         let id = change
             .extra
             .get("identity")
             .and_then(|id| id["id"].as_str())
             .ok_or_else(|| anyhow::anyhow!("Identidade inválida."))?;
         let key = format!("{}/{}#{}", change.instance, change.repo, id);
-        let path = base(
-            folder,
-            change.viewer.as_deref().unwrap_or(&data.viewer),
-            &key,
-        );
+        let viewer = change.viewer.as_deref().unwrap_or(&snapshot.viewer);
+        let path = mark_path(folder, viewer, &key);
         for kind in ["taken", "hidden"] {
             if let Some(bytes) = private_read(&path.with_extension(kind), 1)? {
                 ensure!(bytes == b"1", "Marca local inválida.");
@@ -88,6 +91,7 @@ fn read_at(folder: &Path, data: &Snapshot) -> Result<Value> {
 pub fn set(row: &Value, action: &str) -> Result<()> {
     set_at(&directory()?.join("queue"), row, action)
 }
+
 fn set_at(folder: &Path, row: &Value, action: &str) -> Result<()> {
     let (kind, enabled) = match action {
         "take" => ("taken", true),
@@ -102,14 +106,15 @@ fn set_at(folder: &Path, row: &Value, action: &str) -> Result<()> {
         !viewer.is_empty() && !key.is_empty(),
         "Marca local inválida."
     );
-    let path = base(folder, viewer, key).with_extension(kind);
+    let path = mark_path(folder, viewer, key).with_extension(kind);
     if enabled {
-        private_write(&path, b"1")
-    } else {
-        match fs::remove_file(path) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
-        }
+        return private_write(&path, b"1");
+    }
+
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -125,7 +130,7 @@ mod tests {
         )
         .unwrap();
         let key = "github@github.example.invalid/atlas/api#84";
-        let row = json!({"viewer":"dev-demo","key":key});
+        let row = json!({"viewer": "dev-demo", "key": key});
         for action in ["take", "hide"] {
             set_at(&dir, &row, action).unwrap();
         }
@@ -134,10 +139,10 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"1");
         assert_eq!(
             read_at(&dir, &data).unwrap()[key],
-            json!({"taken":true,"hidden":true})
+            json!({"taken": true, "hidden": true})
         );
         set_at(&dir, &row, "restore").unwrap();
-        assert_eq!(read_at(&dir, &data).unwrap()[key], json!({"taken":true}));
+        assert_eq!(read_at(&dir, &data).unwrap()[key], json!({"taken": true}));
         data.prs[0].viewer = Some("another".into());
         assert_eq!(read_at(&dir, &data).unwrap(), json!({}));
         data.prs[0].viewer = Some("dev-demo".into());

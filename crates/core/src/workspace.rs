@@ -1,10 +1,17 @@
-use super::*;
-use serde_json::{Value as V, json};
+//! Combine the provider queue with local review marks and author actions.
+use super::{Change, Filters, Review, Row, Snapshot, normalized_login, queue, timestamp_ms};
+use chrono::DateTime;
+use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-fn names(list: &[&Review]) -> String {
-    let mut parts = list.iter().map(|r| r.by.as_str()).collect::<Vec<_>>();
+const DAY_MS: i64 = 86_400_000;
+
+fn reviewer_names(list: &[&Review]) -> String {
+    let mut parts = list
+        .iter()
+        .map(|review| review.by.as_str())
+        .collect::<Vec<_>>();
     let last = parts.pop().unwrap_or_default();
     if parts.is_empty() {
         last.to_string()
@@ -12,12 +19,20 @@ fn names(list: &[&Review]) -> String {
         format!("{} e {last}", parts.join(", "))
     }
 }
-fn author_step(p: &Change, decisions: &[&Review], have: usize) -> V {
-    let step = |kind: &str, label: &str, text: &str| json!({"kind":kind,"label":label,"text":text,"yours":kind!="waiting"});
+
+fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) -> Value {
+    let step = |kind: &str, label: &str, text: &str| {
+        json!({
+            "kind": kind,
+            "label": label,
+            "text": text,
+            "yours": kind != "waiting",
+        })
+    };
     let wait = |s: &str| step("waiting", "Esperando revisão", s);
     let changes = |s: &str| step("changes", "Pediram mudanças", s);
-    let merge = &p.extra["merge"];
-    let ci = &p.extra["ci"];
+    let merge = &change.extra["merge"];
+    let ci = &change.extra["ci"];
     if merge == "conflict" {
         return step(
             "conflict",
@@ -28,27 +43,31 @@ fn author_step(p: &Change, decisions: &[&Review], have: usize) -> V {
     if ci == "failed" {
         return step("ci", "CI falhou", "O CI falhou no commit atual.");
     }
-    let asked = decisions
+    let requests = decisions
         .iter()
         .copied()
-        .filter(|r| r.state == "CHANGES_REQUESTED")
+        .filter(|review| review.state == "CHANGES_REQUESTED")
         .collect::<Vec<_>>();
-    let head = asked
+    let current_requests = requests
         .iter()
         .copied()
-        .filter(|r| r.commit.as_ref() == Some(&p.head))
+        .filter(|review| review.commit.as_ref() == Some(&change.head))
         .collect::<Vec<_>>();
-    if !head.is_empty() {
+    if !current_requests.is_empty() {
         return changes(&format!(
             "{} {} mudanças no commit atual.",
-            names(&head),
-            if head.len() > 1 { "pediram" } else { "pediu" }
+            reviewer_names(&current_requests),
+            if current_requests.len() > 1 {
+                "pediram"
+            } else {
+                "pediu"
+            }
         ));
     }
-    if !asked.is_empty() {
+    if !requests.is_empty() {
         return wait(&format!(
             "Você enviou commits depois do pedido de mudanças de {}. Falta nova revisão.",
-            names(&asked)
+            reviewer_names(&requests)
         ));
     }
     if merge == "changes" {
@@ -57,8 +76,8 @@ fn author_step(p: &Change, decisions: &[&Review], have: usize) -> V {
     if ci == "pending" {
         return wait("Esperando o CI terminar.");
     }
-    let need = p.extra["approvalsRequired"].as_u64().unwrap_or(1);
-    if merge != "approvals" && p.reviews_complete && have as u64 >= need {
+    let required = change.extra["approvalsRequired"].as_u64().unwrap_or(1);
+    if merge != "approvals" && change.reviews_complete && approval_count as u64 >= required {
         return step(
             "ready",
             "Pronto pra merge",
@@ -69,268 +88,392 @@ fn author_step(p: &Change, decisions: &[&Review], have: usize) -> V {
             },
         );
     }
-    if have > 0 {
-        return wait(&format!("Esperando aprovação: {have} de {need}."));
-    }
-    let earlier = decisions
-        .iter()
-        .copied()
-        .filter(|r| r.state == "APPROVED")
-        .collect::<Vec<_>>();
-    if !earlier.is_empty() {
+    if approval_count > 0 {
         return wait(&format!(
-            "A aprovação de {} foi num commit anterior.",
-            names(&earlier)
+            "Esperando aprovação: {approval_count} de {required}."
         ));
     }
-    if !p.reviews_complete {
+    let prior_approvals = decisions
+        .iter()
+        .copied()
+        .filter(|review| review.state == "APPROVED")
+        .collect::<Vec<_>>();
+    if !prior_approvals.is_empty() {
+        return wait(&format!(
+            "A aprovação de {} foi num commit anterior.",
+            reviewer_names(&prior_approvals)
+        ));
+    }
+    if !change.reviews_complete {
         return wait("Esperando revisão. Não consegui ler o histórico de revisões.");
     }
     if merge == "approvals"
-        || p.reviews
-            .iter()
-            .any(|r| r.actor_type == "human" && actor(&r.by) != actor(&p.author))
+        || change.reviews.iter().any(|review| {
+            review.actor_type == "human"
+                && normalized_login(&review.by) != normalized_login(&change.author)
+        })
     {
         wait("Esperando aprovação.")
     } else {
         wait("Esperando a primeira revisão.")
     }
 }
-pub fn key(p: &Change) -> String {
-    format!(
-        "{}/{}#{}",
-        p.instance,
-        p.repo,
-        p.extra["identity"]["id"].as_str().unwrap_or_default()
-    )
+
+pub fn key(change: &Change) -> String {
+    change.key()
 }
 
-pub fn rows(data: &Snapshot, f: &Filters, local: &V) -> Result<Vec<V>, &'static str> {
-    let mut out = Vec::new();
-    for row in queue(data, f)? {
-        let p = row.change;
-        let key = key(p);
-        let mark = &local[&key];
-        let viewer = actor(p.viewer.as_deref().unwrap_or(&data.viewer));
-        let own = actor(&p.author) == viewer;
-        let open = p.state == "OPEN";
-        let mut reviews = p
+#[derive(Default)]
+struct ReviewSummary<'a> {
+    last: Option<&'a Review>,
+    watching: bool,
+    decisions: Vec<&'a Review>,
+    approvals: Vec<&'a Review>,
+}
+
+impl<'a> ReviewSummary<'a> {
+    fn for_viewer(change: &'a Change, viewer: &str) -> Self {
+        if !change.reviews_complete {
+            return Self::default();
+        }
+        let author = normalized_login(&change.author);
+        let mut reviews: Vec<_> = change
             .reviews
             .iter()
-            .filter(|r| {
-                p.reviews_complete && r.actor_type == "human" && actor(&r.by) != actor(&p.author)
-            })
-            .collect::<Vec<_>>();
-        reviews.sort_by_cached_key(|r| Reverse(stamp(&r.at)));
+            .filter(|review| review.actor_type == "human" && normalized_login(&review.by) != author)
+            .collect();
+        reviews.sort_by_cached_key(|review| Reverse(timestamp_ms(&review.at)));
+
         let last = reviews
             .iter()
             .copied()
-            .find(|r| actor(&r.by) == viewer && r.state != "PENDING")
-            .filter(|r| r.state != "DISMISSED");
+            .find(|review| normalized_login(&review.by) == viewer && review.state != "PENDING")
+            .filter(|review| review.state != "DISMISSED");
         let watching = reviews
             .iter()
-            .any(|r| r.state == "PENDING" && actor(&r.by) == viewer);
+            .any(|review| review.state == "PENDING" && normalized_login(&review.by) == viewer);
+
+        // Keep one decision per reviewer. A dismissal cancels earlier approvals,
+        // while a comment alone does not.
         let mut seen = HashSet::new();
-        reviews.retain(|r| {
-            matches!(
-                r.state.as_str(),
-                "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED"
-            ) && seen.insert(actor(&r.by))
-        });
-        let approvals = reviews
+        let decisions: Vec<_> = reviews
+            .into_iter()
+            .filter(|review| {
+                matches!(
+                    review.state.as_str(),
+                    "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED"
+                ) && seen.insert(normalized_login(&review.by))
+            })
+            .collect();
+        let approvals = decisions
             .iter()
             .copied()
-            .filter(|r| r.state == "APPROVED" && r.commit.as_ref() == Some(&p.head))
-            .collect::<Vec<_>>();
-        let age = (p.ready_since() != i64::MAX)
-            .then(|| (stamp(&data.as_of) - p.ready_since()).max(0) / 86400000);
-        let size = &p.extra["size"];
-        let files = size["files"].as_u64().unwrap_or(0);
-        let churn = size["additions"]
-            .as_u64()
-            .map(|n| n + size["deletions"].as_u64().unwrap_or(0));
-        let effort = if p.extra["ci"] == "failed" || churn.is_some_and(|n| n >= 280 || files >= 8) {
-            "attention"
-        } else if churn.is_none() {
-            "unknown"
-        } else if churn.unwrap() <= 90 && files <= 4 {
-            "quick"
-        } else {
-            "normal"
-        };
-        let requested = p.reviewers.iter().any(|s| actor(s) == viewer);
-        let taken = mark["taken"] == true;
-        let hidden = mark["hidden"] == true;
-        let release = !p.extra["release"].is_null();
-        let decision = release && !p.head.is_empty() && mark["approved"]["head"] == p.head;
-        let approved = decision || approvals.iter().any(|r| actor(&r.by) == viewer);
-        let active = !approved
-            && open
-            && p.draft != Some(true)
-            && !own
-            && (taken || last.is_some() || watching);
-        let pending = open
-            && p.draft == Some(false)
-            && !p.author.is_empty()
-            && !own
-            && !release
-            && !approved
-            && ((row.lane == "again" && !taken) || (!active && (row.lane == "first" || requested)));
-        let step = if own && open && p.draft == Some(false) {
-            author_step(p, &reviews, approvals.len())
-        } else {
-            V::Null
-        };
-        let yours = step["yours"] == true;
-        let (section, group) = if hidden {
-            ("archive", "hidden")
-        } else if pending || yours {
-            (
-                "now",
-                if yours {
-                    "mine"
-                } else if row.lane == "again" {
-                    "returning"
-                } else {
-                    "first"
-                },
-            )
-        } else if active || (open && (own || (release && !approved))) {
-            (
-                "watch",
-                if taken {
-                    "owned"
-                } else if row.lane == "author" {
-                    "waiting"
-                } else if own {
-                    "authored"
-                } else if release {
-                    "release"
-                } else {
-                    "reviewing"
-                },
-            )
-        } else {
-            ("archive", if approved { "approved" } else { "outside" })
-        };
-        let mut value = json!(p);
-        let fields = json!({"key":key,"lane":row.lane,"reason":step["text"].as_str().unwrap_or(row.reason),"step":step,"own":own,"yours":yours,"hidden":hidden,"taken":taken,"approved":approved,"active":active,"pending":pending,"decision":decision,"section":section,"group":group,"requested":requested,"watching":watching,"age":age,"churn":churn,"effort":effort,"open":open,"approvals":p.reviews_complete.then_some(approvals)});
-        value
-            .as_object_mut()
-            .unwrap()
-            .extend(fields.as_object().unwrap().clone());
-        if let Some(r) = last {
-            value["last"] = json!(r);
-            value["seenHead"] = json!(r.commit.as_ref() == Some(&p.head))
-        } else if !p.reviews_complete {
-            value["last"] = V::Null;
-            value["seenHead"] = V::Null
+            .filter(|review| {
+                review.state == "APPROVED" && review.commit.as_ref() == Some(&change.head)
+            })
+            .collect();
+        Self {
+            last,
+            watching,
+            decisions,
+            approvals,
         }
-        let priority = if row.lane == "again" {
-            0
-        } else if yours {
-            1
-        } else if requested {
-            2
-        } else if effort == "quick" {
-            3
-        } else {
-            4
-        };
-        out.push(((priority, Reverse(age)), value));
     }
-    out.sort_by_key(|r| r.0);
-    Ok(out.into_iter().map(|(_, v)| v).collect())
-}
-pub fn next(rows: &[V]) -> Option<&V> {
-    rows.iter()
-        .find(|p| p["section"] == "now" && p["yours"] == false)
 }
 
-pub fn metrics(data: &Snapshot, rows: &[V]) -> V {
-    let end = stamp(&data.as_of);
-    let day = 86400000;
-    let range = |from, to, label: &str| {
-        let inside = |v: &V| {
-            let t = stamp(v.as_str().unwrap_or_default());
-            t > from && t <= to
-        };
-        let opened = rows
-            .iter()
-            .filter(|p| p["own"] == true && inside(&p["createdAt"]))
-            .count();
-        let reviewed = rows
-            .iter()
-            .filter(|p| {
-                p["own"] == false
-                    && p["reviews"].as_array().unwrap().iter().any(|r| {
-                        r["actorType"] == "human"
-                            && actor(r["by"].as_str().unwrap())
-                                == actor(p["viewer"].as_str().unwrap())
-                            && matches!(
-                                r["state"].as_str(),
-                                Some("APPROVED" | "COMMENTED" | "CHANGES_REQUESTED")
-                            )
-                            && inside(&r["at"])
-                    })
-            })
-            .count();
-        json!({"label":label,"opened":opened,"reviewed":reviewed})
+fn estimate_effort(change: &Change) -> (Option<u64>, &'static str) {
+    let size = &change.extra["size"];
+    let files = size["files"].as_u64().unwrap_or(0);
+    let churn = size["additions"]
+        .as_u64()
+        .map(|added| added + size["deletions"].as_u64().unwrap_or(0));
+    let effort = match churn {
+        _ if change.extra["ci"] == "failed" => "attention",
+        None => "unknown",
+        Some(lines) if lines >= 280 || files >= 8 => "attention",
+        Some(lines) if lines <= 90 && files <= 4 => "quick",
+        Some(_) => "normal",
     };
+    (churn, effort)
+}
+
+struct Placement {
+    hidden: bool,
+    taken: bool,
+    active: bool,
+    pending: bool,
+    own: bool,
+    yours: bool,
+    approved: bool,
+    open: bool,
+    release: bool,
+}
+
+impl Placement {
+    fn section_and_group(&self, lane: &str) -> (&'static str, &'static str) {
+        if self.hidden {
+            return ("archive", "hidden");
+        }
+        if self.yours {
+            return ("now", "mine");
+        }
+        if self.pending {
+            let group = if lane == "again" {
+                "returning"
+            } else {
+                "first"
+            };
+            return ("now", group);
+        }
+        if self.active || (self.open && (self.own || (self.release && !self.approved))) {
+            let group = if self.taken {
+                "owned"
+            } else if lane == "author" {
+                "waiting"
+            } else if self.own {
+                "authored"
+            } else if self.release {
+                "release"
+            } else {
+                "reviewing"
+            };
+            return ("watch", group);
+        }
+        (
+            "archive",
+            if self.approved { "approved" } else { "outside" },
+        )
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Priority {
+    Returning,
+    AuthorAction,
+    Requested,
+    Quick,
+    Normal,
+}
+
+fn workspace_row(
+    row: Row<'_>,
+    snapshot: &Snapshot,
+    local: &Value,
+) -> ((Priority, Reverse<Option<i64>>), Value) {
+    let change = row.change;
+    let key = change.key();
+    let mark = &local[&key];
+    let viewer = change.viewer_login(snapshot);
+    let reviews = ReviewSummary::for_viewer(change, &viewer);
+    let own = normalized_login(&change.author) == viewer;
+    let open = change.state == "OPEN";
+    let requested = change.requests_review_from(&viewer);
+    let taken = mark["taken"] == true;
+    let hidden = mark["hidden"] == true;
+    let release = !change.extra["release"].is_null();
+    let local_approval =
+        release && !change.head.is_empty() && mark["approved"]["head"] == change.head;
+    let approved = local_approval
+        || reviews
+            .approvals
+            .iter()
+            .any(|review| normalized_login(&review.by) == viewer);
+
+    let active = !approved
+        && open
+        && change.draft != Some(true)
+        && !own
+        && (taken || reviews.last.is_some() || reviews.watching);
+    let returned = row.lane == "again" && !taken;
+    let needs_first_look = !active && (row.lane == "first" || requested);
+    let pending = open
+        && change.draft == Some(false)
+        && !change.author.is_empty()
+        && !own
+        && !release
+        && !approved
+        && (returned || needs_first_look);
+
+    let step = if own && open && change.draft == Some(false) {
+        author_step(change, &reviews.decisions, reviews.approvals.len())
+    } else {
+        Value::Null
+    };
+    let yours = step["yours"] == true;
+    let placement = Placement {
+        hidden,
+        taken,
+        active,
+        pending,
+        own,
+        yours,
+        approved,
+        open,
+        release,
+    };
+    let (section, group) = placement.section_and_group(row.lane);
+
+    let ready = change.ready_since();
+    let age = (ready != i64::MAX).then(|| (timestamp_ms(&snapshot.as_of) - ready).max(0) / DAY_MS);
+    let (churn, effort) = estimate_effort(change);
+    let priority = if row.lane == "again" {
+        Priority::Returning
+    } else if yours {
+        Priority::AuthorAction
+    } else if requested {
+        Priority::Requested
+    } else if effort == "quick" {
+        Priority::Quick
+    } else {
+        Priority::Normal
+    };
+
+    let mut value = json!(change);
+    let fields = json!({
+        "key": key,
+        "lane": row.lane,
+        "reason": step["text"].as_str().unwrap_or(row.reason),
+        "step": step,
+        "own": own,
+        "yours": yours,
+        "hidden": hidden,
+        "taken": taken,
+        "approved": approved,
+        "active": active,
+        "pending": pending,
+        "decision": local_approval,
+        "section": section,
+        "group": group,
+        "requested": requested,
+        "watching": reviews.watching,
+        "age": age,
+        "churn": churn,
+        "effort": effort,
+        "open": open,
+        "approvals": change.reviews_complete.then_some(reviews.approvals),
+    });
+    if let Value::Object(fields) = fields {
+        value.as_object_mut().unwrap().extend(fields);
+    }
+    if let Some(last) = reviews.last {
+        value["last"] = json!(last);
+        value["seenHead"] = json!(last.commit.as_ref() == Some(&change.head));
+    } else if !change.reviews_complete {
+        value["last"] = Value::Null;
+        value["seenHead"] = Value::Null;
+    }
+    ((priority, Reverse(age)), value)
+}
+
+pub fn rows(
+    snapshot: &Snapshot,
+    filters: &Filters,
+    local: &Value,
+) -> Result<Vec<Value>, &'static str> {
+    let mut ranked: Vec<_> = queue(snapshot, filters)?
+        .into_iter()
+        .map(|row| workspace_row(row, snapshot, local))
+        .collect();
+    // Keep the queue's stable provider ordering for equal priority and age.
+    ranked.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(ranked.into_iter().map(|(_, row)| row).collect())
+}
+
+pub fn next(rows: &[Value]) -> Option<&Value> {
+    rows.iter()
+        .find(|row| row["section"] == "now" && row["yours"] == false)
+}
+
+fn period_metrics(rows: &[Value], start: i64, end: i64, label: &str) -> Value {
+    let in_period = |date: &Value| {
+        let time = timestamp_ms(date.as_str().unwrap_or_default());
+        time > start && time <= end
+    };
+    let opened = rows
+        .iter()
+        .filter(|row| row["own"] == true && in_period(&row["createdAt"]))
+        .count();
+    let reviewed = rows
+        .iter()
+        .filter(|row| {
+            if row["own"] != false {
+                return false;
+            }
+            let viewer = normalized_login(row["viewer"].as_str().unwrap_or_default());
+            row["reviews"].as_array().unwrap().iter().any(|review| {
+                review["actorType"] == "human"
+                    && normalized_login(review["by"].as_str().unwrap()) == viewer
+                    && matches!(
+                        review["state"].as_str(),
+                        Some("APPROVED" | "COMMENTED" | "CHANGES_REQUESTED")
+                    )
+                    && in_period(&review["at"])
+            })
+        })
+        .count();
+    json!({
+        "label": label,
+        "opened": opened,
+        "reviewed": reviewed,
+    })
+}
+
+pub fn metrics(snapshot: &Snapshot, rows: &[Value]) -> Value {
+    let end = timestamp_ms(&snapshot.as_of);
     let weeks = (0..4)
-        .map(|i| {
-            let to = end - (3 - i) * 7 * day;
-            range(
-                to - 7 * day,
-                to,
-                &DateTime::from_timestamp_millis(to)
-                    .unwrap()
-                    .format("%d/%m")
-                    .to_string(),
-            )
+        .rev()
+        .map(|weeks_ago| {
+            let week_end = end - weeks_ago * 7 * DAY_MS;
+            let label = DateTime::from_timestamp_millis(week_end)
+                .unwrap()
+                .format("%d/%m")
+                .to_string();
+            period_metrics(rows, week_end - 7 * DAY_MS, week_end, &label)
         })
         .collect::<Vec<_>>();
-    json!({"recent":range(end-30*day,end,"Últimos 30 dias"),"weeks":weeks})
+    json!({
+        "recent": period_metrics(rows, end - 30 * DAY_MS, end, "Últimos 30 dias"),
+        "weeks": weeks,
+    })
 }
 
-fn text(v: &V) -> &str {
-    v.as_str().unwrap_or_default()
-}
-pub fn checklist(p: &V) -> V {
-    let r = &p["release"];
-    let Some(changes) = r["changes"].as_array() else {
-        return V::Null;
+pub fn checklist(row: &Value) -> Value {
+    let release = &row["release"];
+    let Some(changes) = release["changes"].as_array() else {
+        return Value::Null;
     };
     let mut warnings = Vec::new();
-    if r["complete"] != true || changes.is_empty() {
+    if release["complete"] != true || changes.is_empty() {
         warnings.push(
             "Cobertura incompleta: não foi possível verificar todos os PRs da release.".to_string(),
-        )
+        );
     }
-    for c in changes.iter().filter(|c| c["covered"] != true) {
-        warnings.push(format!(
-            "#{} {} · {}",
-            c["number"],
-            text(&c["title"]),
-            if c["covered"].is_null() {
-                "cobertura não informada"
-            } else {
-                "você não aprovou"
-            }
-        ))
+    let mut covered = Vec::new();
+    for change in changes {
+        if change["covered"] == true {
+            covered.push(change);
+            continue;
+        }
+        let reason = if change["covered"].is_null() {
+            "cobertura não informada"
+        } else {
+            "você não aprovou"
+        };
+        let title = change["title"].as_str().unwrap_or_default();
+        warnings.push(format!("#{} {title} · {reason}", change["number"]));
     }
-    for c in r["outside"].as_array().unwrap() {
-        warnings.push(format!("Commit fora dos PRs: {}", text(c)))
+    for commit in release["outside"].as_array().unwrap() {
+        let title = commit.as_str().unwrap_or_default();
+        warnings.push(format!("Commit fora dos PRs: {title}"));
     }
-    if p["ci"] != "passed" {
-        warnings.push(
-            if p["ci"] == "failed" {
-                "O CI da release está falhando."
-            } else {
-                "CI da release não confirmado como verde."
-            }
-            .to_string(),
-        )
+    match row["ci"].as_str() {
+        Some("passed") => (),
+        Some("failed") => warnings.push("O CI da release está falhando.".into()),
+        _ => warnings.push("CI da release não confirmado como verde.".into()),
     }
-    json!({"warnings":warnings,"covered":changes.iter().filter(|c|c["covered"]==true).collect::<Vec<_>>(),"total":changes.len()})
+    json!({
+        "warnings": warnings,
+        "covered": covered,
+        "total": changes.len(),
+    })
 }

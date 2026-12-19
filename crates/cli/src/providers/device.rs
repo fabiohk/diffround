@@ -18,20 +18,22 @@ pub(super) fn client_id() -> Option<String> {
                     .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
         })
 }
-fn post(path: &str, fields: &[(&str, &str)]) -> Result<V> {
-    let p = Provider::new("github", true)?;
-    let response = p
+
+fn post(path: &str, fields: &[(&str, &str)]) -> Result<Value> {
+    let github = Provider::new("github", true)?;
+    let response = github
         .client
         .post(format!("https://github.com/login/{path}"))
         .header("Accept", "application/json")
         .form(fields)
         .send()?
         .error_for_status()?;
-    let body: V = serde_json::from_reader(response.take(16384))
+    let body: Value = serde_json::from_reader(response.take(16384))
         .map_err(|_| anyhow::anyhow!("Resposta OAuth inválida."))?;
     Ok(body)
 }
-fn begin(data: &V, now: Instant) -> Result<(Grant, V)> {
+
+fn begin(data: &Value, now: Instant) -> Result<(Grant, Value)> {
     let code = text(&data["device_code"]);
     let user = text(&data["user_code"]);
     ensure!(
@@ -52,10 +54,15 @@ fn begin(data: &V, now: Instant) -> Result<(Grant, V)> {
             next: now + Duration::from_secs(interval),
             expires: now + Duration::from_secs(seconds),
         },
-        json!({"verificationUri":PAGE,"userCode":user,"interval":interval,"expiresIn":seconds}),
+        json!({
+            "verificationUri": PAGE,
+            "userCode": user,
+            "interval": interval,
+            "expiresIn": seconds
+        }),
     ))
 }
-pub(super) fn run(action: &str) -> Result<V> {
+pub(super) fn run(action: &str) -> Result<Value> {
     let mut state = ACTIVE
         .lock()
         .map_err(|_| anyhow::anyhow!("Login indisponível."))?;
@@ -79,7 +86,7 @@ pub(super) fn run(action: &str) -> Result<V> {
         bail!("Código expirado.")
     }
     if now < grant.next {
-        return Ok(json!({"pending":true,"interval":grant.interval}));
+        return Ok(json!({"pending": true, "interval": grant.interval}));
     }
     grant.next = now + Duration::from_secs(grant.interval);
     let data = post(
@@ -96,7 +103,7 @@ pub(super) fn run(action: &str) -> Result<V> {
                 grant.interval += 5;
             }
             grant.next = Instant::now() + Duration::from_secs(grant.interval);
-            Ok(json!({"pending":true,"interval":grant.interval}))
+            Ok(json!({"pending": true, "interval": grant.interval}))
         }
         _ => {
             *state = None;
@@ -104,17 +111,24 @@ pub(super) fn run(action: &str) -> Result<V> {
             let token = data["access_token"]
                 .as_str()
                 .context("Login não concluído.")?;
-            settings("login", &json!({"provider":"github","token":token}))
+            settings("login", &json!({"provider": "github", "token": token}))
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn device_secret_stays_local() {
         let now = Instant::now();
-        let mut data = json!({"device_code":"a".repeat(30),"user_code":"ABCD-EFGH","verification_uri":PAGE,"interval":1,"expires_in":900});
+        let mut data = json!({
+            "device_code": "a".repeat(30),
+            "user_code": "ABCD-EFGH",
+            "verification_uri": PAGE,
+            "interval": 1,
+            "expires_in": 900
+        });
         let (grant, public) = begin(&data, now).unwrap();
         assert_eq!(grant.next, now + Duration::from_secs(5));
         assert!(!public.to_string().contains(&grant.code));

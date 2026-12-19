@@ -1,85 +1,103 @@
-//! Trophy state v1. Only dates, change identifiers and earned milestones persist.
+//! Keep demo progress in memory and connected review history in the local profile.
 use super::{directory, private_read, private_write};
 use anyhow::Result;
 use chrono::{DateTime, Local, Utc};
-use diffround_core::i18n::tr;
-use diffround_core::trophies::{self as rewards, clean, view};
+use diffround_core::i18n::{language, tr};
+use diffround_core::trophies as rewards;
 use serde_json::Value;
 use std::path::Path;
 
+const MAX_HISTORY_BYTES: u64 = 512 * 1024;
+
 fn record(
-    state: &Value,
+    history: &Value,
     rows: &[Value],
-    took: Option<&Value>,
+    taken: Option<&Value>,
     at: DateTime<Utc>,
 ) -> (Value, Value) {
-    rewards::record(state, rows, took, at, at.with_timezone(&Local).date_naive())
+    let local_day = at.with_timezone(&Local).date_naive();
+    rewards::record(history, rows, taken, at, local_day)
 }
+
 fn load(path: &Path) -> Result<Value> {
-    let bytes = private_read(path, 512 * 1024)?.unwrap_or_default();
-    Ok(clean(&if bytes.len() > 512 * 1024 {
+    // Missing, oversized and malformed files start a new history. Permission
+    // and I/O errors must propagate so we never overwrite an unreadable file.
+    let bytes = private_read(path, MAX_HISTORY_BYTES)?.unwrap_or_default();
+    let history = if bytes.len() as u64 > MAX_HISTORY_BYTES {
         Value::Null
     } else {
         serde_json::from_slice(&bytes).unwrap_or_default()
-    }))
+    };
+    Ok(rewards::clean(&history))
 }
+
 #[cfg(feature = "dashboard")]
-pub fn simulate(history: &mut Value, rows: &[Value], took: Option<&Value>) -> Value {
-    let (state, result) = record(history, rows, took, Utc::now());
-    *history = state;
-    result
+pub fn simulate(history: &mut Value, rows: &[Value], taken: Option<&Value>) -> Value {
+    let (updated, summary) = record(history, rows, taken, Utc::now());
+    *history = updated;
+    summary
 }
+
 pub fn status() -> Result<Value> {
-    Ok(view(&load(&directory()?.join("trophies.json"))?))
-}
-pub fn trophies(rows: &[Value], took: Option<&Value>) -> Result<Value> {
     let path = directory()?.join("trophies.json");
-    let (state, result) = record(&load(&path)?, rows, took, Utc::now());
-    private_write(&path, &serde_json::to_vec(&state)?)?;
-    Ok(result)
+    let history = load(&path)?;
+    Ok(rewards::view(&history))
 }
+
+pub fn trophies(rows: &[Value], taken: Option<&Value>) -> Result<Value> {
+    let path = directory()?.join("trophies.json");
+    let history = load(&path)?;
+    let (updated, summary) = record(&history, rows, taken, Utc::now());
+    private_write(&path, &serde_json::to_vec(&updated)?)?;
+    Ok(summary)
+}
+
+fn progress_label(trophy: &Value) -> (&'static str, String) {
+    let earned_at = trophy["at"]
+        .as_str()
+        .and_then(|date| date.parse::<DateTime<Utc>>().ok());
+    if let Some(earned_at) = earned_at {
+        let format = if language() == "pt-BR" {
+            "%d/%m/%Y"
+        } else {
+            "%Y-%m-%d"
+        };
+        let date = earned_at.with_timezone(&Local);
+        return (
+            "★",
+            format!("{} {}", tr("conquistado em"), date.format(format)),
+        );
+    }
+
+    if trophy["goal"] == 1 {
+        ("☆", tr("ainda não"))
+    } else {
+        (
+            "☆",
+            format!("{} {} {}", trophy["value"], tr("de"), trophy["goal"]),
+        )
+    }
+}
+
 pub fn show(json: bool) -> Result<()> {
-    let result = status()?;
+    let summary = status()?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
+        println!("{}", serde_json::to_string_pretty(&summary)?);
         return Ok(());
     }
+
     println!(
         "{} · {} {} {}",
         tr("Troféus"),
-        result["unlocked"],
+        summary["unlocked"],
         tr("de"),
-        result["total"]
+        summary["total"]
     );
-    for t in result["trophies"].as_array().unwrap() {
-        let (icon, progress) = if let Some(at) = t["at"]
-            .as_str()
-            .and_then(|s| s.parse::<DateTime<Utc>>().ok())
-        {
-            (
-                "★",
-                format!(
-                    "{} {}",
-                    tr("conquistado em"),
-                    at.with_timezone(&Local).format(
-                        if diffround_core::i18n::language() == "pt-BR" {
-                            "%d/%m/%Y"
-                        } else {
-                            "%Y-%m-%d"
-                        }
-                    )
-                ),
-            )
-        } else if t["goal"] != 1 {
-            ("☆", format!("{} {} {}", t["value"], tr("de"), t["goal"]))
-        } else {
-            ("☆", tr("ainda não"))
-        };
-        println!(
-            "\n{icon} {}  {progress}\n  {}",
-            tr(t["name"].as_str().unwrap()),
-            tr(t["description"].as_str().unwrap())
-        );
+    for trophy in summary["trophies"].as_array().unwrap() {
+        let (icon, progress) = progress_label(trophy);
+        let name = tr(trophy["name"].as_str().unwrap());
+        let description = tr(trophy["description"].as_str().unwrap());
+        println!("\n{icon} {name}  {progress}\n  {description}");
     }
     println!(
         "\n{}",
@@ -98,12 +116,12 @@ mod tests {
         let path = temp.path().join("trophies.json");
         private_write(&path, b"{oops").unwrap();
         let at = "2026-12-07T13:00:00Z".parse().unwrap();
-        let rows = [json!({"section":"now","lane":"again","key":"a","head":"a1"})];
-        let (s, v) = record(&load(&path).unwrap(), &rows, None, at);
-        assert_eq!(v["unlocked"], 0);
+        let rows = [json!({"section": "now", "lane": "again", "key": "a", "head": "a1"})];
+        let (history, summary) = record(&load(&path).unwrap(), &rows, None, at);
+        assert_eq!(summary["unlocked"], 0);
         for (minutes, expected) in [(60, 3), (61, 2)] {
             let (state, result) = record(
-                &s,
+                &history,
                 &rows,
                 Some(&rows[0]),
                 at + chrono::Duration::minutes(minutes),

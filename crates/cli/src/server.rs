@@ -1,5 +1,6 @@
 //! Loopback-only dashboard. No browser-supplied command, host or path is executed.
-use super::*;
+use super::{Args, agents, load, marks, providers, rows, terminal};
+use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -7,6 +8,12 @@ use axum::{
     response::{Html, IntoResponse, Response},
 };
 use diffround_core::i18n::{language, tr};
+use diffround_core::{
+    Snapshot,
+    snapshot::{MAX_BYTES, normalize},
+    workspace,
+};
+use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
@@ -18,23 +25,26 @@ struct Session {
     history: Value,
     prompts: Value,
 }
+
 impl Session {
     fn live(&self) -> bool {
         !self.imported && self.args.connected()
     }
+
     fn refresh(&mut self) -> Result<()> {
-        let a = &self.args;
-        let configured = !a.github.is_empty()
-            || !a.gitlab.is_empty()
-            || !a.bitbucket.is_empty()
-            || !a.connected()
-            || providers::configured()?;
-        self.data = if configured { Some(load(a)?) } else { None };
+        let configured =
+            self.args.has_direct_connectors() || !self.args.connected() || providers::configured()?;
+        self.data = if configured {
+            Some(load(&self.args)?)
+        } else {
+            None
+        };
         self.imported = false;
         self.local = json!({});
         self.history = Value::Null;
         Ok(())
     }
+
     fn items(&self) -> Result<Vec<Value>> {
         let Some(data) = &self.data else {
             return Ok(vec![]);
@@ -42,10 +52,10 @@ impl Session {
         if self.live() {
             rows(&self.args, data)
         } else {
-            diffround_core::workspace::rows(data, &self.args.filters(), &self.local)
-                .map_err(anyhow::Error::msg)
+            workspace::rows(data, &self.args.filters(), &self.local).map_err(anyhow::Error::msg)
         }
     }
+
     fn preferences(&self) -> Result<Value> {
         if self.live() {
             agents::read_prompts()
@@ -53,6 +63,7 @@ impl Session {
             Ok(self.prompts.clone())
         }
     }
+
     fn export(&self) -> Result<Value> {
         let data = self
             .data
@@ -63,21 +74,29 @@ impl Session {
         for change in &data.prs {
             viewers[&change.instance] = json!(change.viewer);
             let mut entry = json!(change);
-            let obj = entry.as_object_mut().unwrap();
-            for k in ["instance", "viewer", "repo"] {
-                obj.remove(k);
+            let fields = entry.as_object_mut().unwrap();
+            for key in ["instance", "viewer", "repo"] {
+                fields.remove(key);
             }
-            entry["capabilities"] = json!({"reviews":change.reviews_complete,"commitAncestry":!change.linear_commits.is_empty()});
+            entry["capabilities"] = json!({
+                "reviews": change.reviews_complete,
+                "commitAncestry": !change.linear_commits.is_empty()
+            });
             prs.push(entry);
         }
-        Ok(
-            json!({"schemaVersion":1,"viewer":data.viewer,"viewers":viewers,"asOf":data.as_of,"prs":prs}),
-        )
+        Ok(json!({
+            "schemaVersion": 1,
+            "viewer": data.viewer,
+            "viewers": viewers,
+            "asOf": data.as_of,
+            "prs": prs
+        }))
     }
+
     fn payload(&mut self) -> Result<Value> {
         let mut rows = self.items()?;
         for row in &mut rows {
-            row["releaseChecklist"] = diffround_core::workspace::checklist(row);
+            row["releaseChecklist"] = workspace::checklist(row);
         }
         let mode = if self.imported || self.args.input.is_some() {
             "Snapshot local"
@@ -88,19 +107,118 @@ impl Session {
         } else {
             "Conectores · Só leitura"
         };
-        let trophies = if self.live() && self.data.is_some() {
+        let trophies = if !self.live() {
+            marks::simulate(&mut self.history, &rows, None)
+        } else if self.data.is_some() {
             marks::trophies(&rows, None)?
         } else {
-            if self.live() {
-                marks::status()?
-            } else {
-                marks::simulate(&mut self.history, &rows, None)
-            }
+            marks::status()?
         };
-        Ok(json!({"rows":rows,"mode":mode,"prompts":self.preferences()?,"trophies":trophies}))
+        Ok(json!({
+            "rows": rows,
+            "mode": mode,
+            "prompts": self.preferences()?,
+            "trophies": trophies
+        }))
     }
+
+    fn simulate_commit(&mut self) -> Result<()> {
+        ensure!(self.args.demo && !self.imported, "Fora da demonstração.");
+        let mut demo: Value = serde_json::from_str(include_str!("../demo.json"))?;
+        demo["asOf"] = json!("2026-12-08T16:00:00Z");
+        for change in demo["prs"].as_array_mut().context("Sem dados.")? {
+            if change["identity"]["project"] == "atlas/infra" && change["number"] == 16 {
+                change["head"] = json!("b");
+                change["linearCommits"] = json!(["a", "b"]);
+                change["ci"] = json!("passed");
+            }
+        }
+        self.data = Some(normalize(&demo).map_err(anyhow::Error::msg)?);
+        Ok(())
+    }
+
+    fn save_prompts(&mut self, prompts: Value) -> Result<Value> {
+        if self.live() {
+            return agents::write_prompts(prompts);
+        }
+        self.prompts = agents::validate(prompts)?;
+        Ok(self.prompts.clone())
+    }
+
+    fn connection_settings(&mut self, action: &str, body: &Value) -> Result<Value> {
+        ensure!(
+            self.live() && !self.args.has_direct_connectors(),
+            "Configuração local indisponível."
+        );
+        let result = providers::settings(action, body)?;
+        if matches!(action, "disconnect" | "logout" | "connect") {
+            self.data = None;
+        }
+        Ok(result)
+    }
+
+    fn launch_agent(&self, row: &Value, body: &Value, open_terminal: bool) -> Result<Value> {
+        let lang = body["lang"].as_str().unwrap_or_else(|| language());
+        let target = body["target"].as_str().unwrap_or_default();
+        let folder = body["folder"].as_str().unwrap_or_default();
+        let prompt =
+            agents::with_prompts(row, body["explain"] == true, &self.preferences()?, lang)?;
+        let mut launch = agents::launch(
+            target,
+            &prompt,
+            folder,
+            row["repo"].as_str().context("Mudança ausente.")?,
+            row["identity"]["provider"]
+                .as_str()
+                .context("Mudança ausente.")?,
+            lang,
+        )?;
+
+        // Only the terminal endpoint can execute a validated launch, and only for the current head.
+        if open_terminal {
+            ensure!(
+                self.live() && body["head"] == row["head"],
+                "Confirme a revisão atual."
+            );
+            terminal::open(target, folder, &prompt)?;
+        }
+        launch["prompt"] = json!(prompt);
+        Ok(launch)
+    }
+
+    fn mark_review(&mut self, row: &Value, items: &[Value], action: &str) -> Result<()> {
+        let (flag, enabled) = match action {
+            "take" => ("taken", true),
+            "return" => ("taken", false),
+            "hide" => ("hidden", true),
+            "restore" => ("hidden", false),
+            _ => bail!("Ação inválida."),
+        };
+        if action == "take" {
+            ensure!(
+                row["pending"] == true && row["hidden"] == false,
+                "Mudança indisponível."
+            );
+        }
+        if self.live() {
+            marks::set(row, action)?;
+            if action == "take" {
+                marks::trophies(items, Some(row))?;
+            }
+        } else {
+            let key = row["key"].as_str().context("Mudança ausente.")?;
+            self.local[key][flag] = json!(enabled);
+            if action == "take" {
+                marks::simulate(&mut self.history, items, Some(row));
+            }
+        }
+        Ok(())
+    }
+
     fn api(&mut self, path: &str, body: Value) -> Result<Value> {
-        let key = body["key"].as_str().unwrap_or_default();
+        if let Some(action) = path.strip_prefix("connections/") {
+            return self.connection_settings(action, &body);
+        }
         match path {
             "rows" => (),
             "refresh" => self.refresh()?,
@@ -111,115 +229,35 @@ impl Session {
                 self.history = Value::Null;
             }
             "export" => return self.export(),
-            "simulate" => {
-                ensure!(self.args.demo && !self.imported, "Fora da demonstração.");
-                let mut raw: Value = serde_json::from_str(include_str!("../demo.json"))?;
-                raw["asOf"] = json!("2026-12-08T16:00:00Z");
-                for p in raw["prs"].as_array_mut().unwrap() {
-                    if p["identity"]["project"] == "atlas/infra" && p["number"] == 16 {
-                        p["head"] = json!("b");
-                        p["linearCommits"] = json!(["a", "b"]);
-                        p["ci"] = json!("passed");
-                    }
-                }
-                self.data = Some(normalize(&raw).map_err(anyhow::Error::msg)?);
-            }
-            "prompts" => {
-                if self.live() {
-                    return agents::write_prompts(body);
-                }
-                self.prompts = agents::validate(body)?;
-                return Ok(self.prompts.clone());
-            }
+            "simulate" => self.simulate_commit()?,
+            "prompts" => return self.save_prompts(body),
             "mark" | "launch" | "context" | "terminal" => {
+                let key = body["key"].as_str().unwrap_or_default();
                 let items = self.items()?;
                 let row = items
                     .iter()
-                    .find(|p| p["key"] == key)
-                    .ok_or_else(|| anyhow::anyhow!("Mudança ausente."))?;
-                if path == "context" {
-                    return Ok(agents::context(
-                        self.data.as_ref().unwrap(),
-                        row,
-                        if self.imported {
+                    .find(|row| row["key"] == key)
+                    .context("Mudança ausente.")?;
+                match path {
+                    "context" => {
+                        let source = if self.imported {
                             "local-json"
                         } else {
                             self.args.source()
-                        },
-                    ));
-                }
-                if matches!(path, "launch" | "terminal") {
-                    let lang = body["lang"].as_str().unwrap_or_else(|| language());
-                    let prompt = agents::with_prompts(
-                        row,
-                        body["explain"] == true,
-                        &self.preferences()?,
-                        lang,
-                    )?;
-                    let mut launch = agents::launch(
-                        body["target"].as_str().unwrap_or_default(),
-                        &prompt,
-                        body["folder"].as_str().unwrap_or_default(),
-                        row["repo"].as_str().unwrap(),
-                        row["identity"]["provider"].as_str().unwrap(),
-                        lang,
-                    )?;
-                    if path == "terminal" {
-                        ensure!(
-                            self.live() && body["head"] == row["head"],
-                            "Confirme a revisão atual."
-                        );
-                        super::terminal::open(
-                            body["target"].as_str().unwrap_or_default(),
-                            body["folder"].as_str().unwrap_or_default(),
-                            &prompt,
-                        )?;
+                        };
+                        return Ok(agents::context(
+                            self.data.as_ref().context("Sem dados.")?,
+                            row,
+                            source,
+                        ));
                     }
-                    launch["prompt"] = json!(prompt);
-                    return Ok(launch);
-                }
-                let action = body["action"].as_str().unwrap_or_default();
-                let (kind, set) = match action {
-                    "take" => ("taken", true),
-                    "return" => ("taken", false),
-                    "hide" => ("hidden", true),
-                    "restore" => ("hidden", false),
-                    _ => bail!("Ação inválida."),
-                };
-                ensure!(
-                    action != "take" || row["pending"] == true && row["hidden"] == false,
-                    "Mudança indisponível."
-                );
-                if self.live() {
-                    marks::set(row, action)?;
-                    if action == "take" {
-                        marks::trophies(&items, Some(row))?;
+                    "mark" => {
+                        self.mark_review(row, &items, body["action"].as_str().unwrap_or_default())?
                     }
-                } else {
-                    self.local[key][kind] = json!(set);
-                    if action == "take" {
-                        marks::simulate(&mut self.history, &items, Some(row));
-                    }
+                    _ => return self.launch_agent(row, &body, path == "terminal"),
                 }
             }
-            _ => {
-                if let Some(action) = path.strip_prefix("connections/") {
-                    ensure!(
-                        self.live()
-                            && self.args.github.is_empty()
-                            && self.args.gitlab.is_empty()
-                            && self.args.bitbucket.is_empty(),
-                        "Configuração local indisponível."
-                    );
-                    let result = providers::settings(action, &body)?;
-                    if matches!(action, "disconnect" | "logout" | "connect") {
-                        self.data = None;
-                    }
-                    return Ok(result);
-                } else {
-                    bail!("Rota inválida.")
-                }
-            }
+            _ => bail!("Rota inválida."),
         }
         self.payload()
     }
@@ -230,12 +268,51 @@ struct App {
     host: String,
     session: Arc<Mutex<Session>>,
 }
+
+fn allowed_api_request(request: &Request, endpoint: &str) -> bool {
+    let headers = request.headers();
+    if headers
+        .get("x-diffround-request")
+        .is_none_or(|value| value != "1")
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|value| value != "same-origin")
+    {
+        return false;
+    }
+    if endpoint == "rows" {
+        return request.method() == Method::GET;
+    }
+    let content_type = headers
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next());
+    request.method() == Method::POST
+        && headers.contains_key("origin")
+        && content_type == Some("application/json")
+}
+
+async fn read_body(request: Request, endpoint: &str) -> Result<Value, StatusCode> {
+    if request.method() == Method::GET {
+        return Ok(Value::Null);
+    }
+    let limit = if endpoint == "import" {
+        MAX_BYTES as usize
+    } else {
+        64 * 1024
+    };
+    let bytes = axum::body::to_bytes(request.into_body(), limit)
+        .await
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+    serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)
+}
+
 async fn route(State(app): State<App>, req: Request) -> Response {
-    let h = req.headers();
+    let headers = req.headers();
     let get = req.method() == Method::GET;
     let origin = format!("http://{}", app.host);
-    if h.get("host").is_none_or(|v| v != app.host.as_str())
-        || h.get("origin").is_some_and(|v| v != origin.as_str())
+    if headers.get("host").is_none_or(|v| v != app.host.as_str())
+        || headers.get("origin").is_some_and(|v| v != origin.as_str())
     {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -249,39 +326,12 @@ async fn route(State(app): State<App>, req: Request) -> Response {
     let Some(endpoint) = path.strip_prefix("/api/") else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if h.get("x-diffround-request").is_none_or(|v| v != "1")
-        || h.get("sec-fetch-site").is_some_and(|v| v != "same-origin")
-        || (if endpoint == "rows" {
-            !get
-        } else {
-            req.method() != Method::POST
-                || !h.contains_key("origin")
-                || h.get("content-type")
-                    .and_then(|s| s.to_str().ok())
-                    .is_none_or(|s| s.split(';').next() != Some("application/json"))
-        })
-    {
+    if !allowed_api_request(&req, endpoint) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let body = if get {
-        Value::Null
-    } else {
-        let Ok(bytes) = axum::body::to_bytes(
-            req.into_body(),
-            if endpoint == "import" {
-                MAX_BYTES as usize
-            } else {
-                64 * 1024
-            },
-        )
-        .await
-        else {
-            return StatusCode::PAYLOAD_TOO_LARGE.into_response();
-        };
-        let Ok(body) = serde_json::from_slice(&bytes) else {
-            return StatusCode::BAD_REQUEST.into_response();
-        };
-        body
+    let body = match read_body(req, endpoint).await {
+        Ok(body) => body,
+        Err(status) => return status.into_response(),
     };
     let endpoint = endpoint.to_owned();
     match tokio::task::spawn_blocking(move || {
@@ -300,6 +350,7 @@ async fn route(State(app): State<App>, req: Request) -> Response {
             .into_response(),
     }
 }
+
 async fn headers(mut res: Response) -> Response {
     for (k, v) in [
         ("cache-control", "no-store"),
@@ -314,6 +365,7 @@ async fn headers(mut res: Response) -> Response {
     }
     res
 }
+
 pub fn run(args: Args) -> Result<()> {
     let open = args.open || args.command == "start";
     let port = args.port.unwrap_or(4782);
@@ -326,11 +378,7 @@ pub fn run(args: Args) -> Result<()> {
         imported: false,
     };
     if let Err(e) = session.refresh() {
-        if !session.args.connected()
-            || !session.args.github.is_empty()
-            || !session.args.gitlab.is_empty()
-            || !session.args.bitbucket.is_empty()
-        {
+        if !session.args.connected() || session.args.has_direct_connectors() {
             return Err(e);
         }
         eprintln!(

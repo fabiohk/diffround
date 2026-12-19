@@ -11,6 +11,7 @@ use std::io::Read;
 mod agents;
 mod marks;
 mod mcp;
+mod output;
 mod providers;
 #[cfg(feature = "dashboard")]
 mod server;
@@ -26,14 +27,14 @@ mod watch;
 )]
 struct Args {
     /// Display language (overrides DIFFROUND_LANG and system settings)
-    #[arg(long, value_parser=["en","pt-BR"])]
+    #[arg(long, value_parser = ["en", "pt-BR"])]
     lang: Option<String>,
     #[arg(default_value = "list")]
     command: String,
     params: Vec<String>,
     #[arg(long)]
     input: Option<String>,
-    #[arg(long,conflicts_with_all=["input","github","gitlab","bitbucket"])]
+    #[arg(long, conflicts_with_all = ["input", "github", "gitlab", "bitbucket"])]
     demo: bool,
     #[arg(long)]
     github: Vec<String>,
@@ -84,10 +85,12 @@ struct Args {
     #[arg(long)]
     port: Option<u16>,
 }
+
 impl Args {
     fn connected(&self) -> bool {
         !self.demo && self.input.is_none()
     }
+
     fn source(&self) -> &str {
         if self.demo {
             "fictional-offline-demo"
@@ -97,6 +100,7 @@ impl Args {
             "live"
         }
     }
+
     fn filters(&self) -> Filters {
         Filters {
             repo: self.repo.clone(),
@@ -106,121 +110,176 @@ impl Args {
             query: self.query.clone(),
         }
     }
+    fn has_direct_connectors(&self) -> bool {
+        !self.github.is_empty() || !self.gitlab.is_empty() || !self.bitbucket.is_empty()
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.has_direct_connectors() {
+            ensure!(
+                self.input.is_none(),
+                "Escolha --input ou conectores diretos, nunca os dois."
+            );
+        } else {
+            ensure!(
+                !self.public && self.viewer.is_none(),
+                "Estas opções exigem um conector."
+            );
+        }
+        ensure!(
+            (1..=20).contains(&self.limit),
+            "O limite deve ficar entre 1 e 20 mudanças, por repositório."
+        );
+
+        let command = self.command.as_str();
+        if self.open || self.port.is_some() {
+            ensure!(
+                matches!(command, "serve" | "start"),
+                "--open e --port são opções de serve."
+            );
+        }
+        if self.once
+            || self.new
+            || self.reviews
+            || self.interval.is_some()
+            || self.timeout.is_some()
+        {
+            ensure!(command == "watch", "Opção exclusiva de watch.");
+        }
+        if self.explain || self.agent.is_some() || self.dir.is_some() {
+            ensure!(command == "open", "Opção exclusiva de open.");
+        }
+        if !self.lane.is_empty() {
+            ensure!(
+                matches!(command, "list" | "next")
+                    && matches!(self.lane.as_str(), "first" | "again" | "author" | "other"),
+                "Fila inválida."
+            );
+        }
+        Ok(())
+    }
 }
-fn load(a: &Args) -> Result<Snapshot> {
-    let raw = if a.demo {
+
+fn read_snapshot_file(path: &str) -> Result<Value> {
+    ensure!(
+        std::fs::metadata(path)?.is_file(),
+        "Informe um arquivo de snapshot."
+    );
+    // Read one extra byte so an oversized file cannot look like valid, truncated JSON.
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= MAX_BYTES as usize,
+        "Snapshot maior que 5 MiB."
+    );
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn load(args: &Args) -> Result<Snapshot> {
+    let raw = if args.demo {
         serde_json::from_str(include_str!("../demo.json"))?
-    } else if let Some(path) = &a.input {
-        let mut bytes = Vec::new();
-        ensure!(
-            std::fs::metadata(path)?.is_file(),
-            "Informe um arquivo de snapshot."
-        );
-        std::fs::File::open(path)?
-            .take(MAX_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(
-            bytes.len() <= MAX_BYTES as usize,
-            "Snapshot maior que 5 MiB."
-        );
-        serde_json::from_slice(&bytes)?
+    } else if let Some(path) = &args.input {
+        read_snapshot_file(path)?
     } else {
-        providers::read(a)?
+        providers::read(args)?
     };
     if let Some(warnings) = raw["sync"]["warnings"].as_array() {
         for warning in warnings.iter().filter_map(Value::as_str) {
-            eprintln!(
-                "{}",
-                if a.input.is_some() {
-                    warning.to_owned()
-                } else {
-                    tr(warning)
-                }
-            );
+            // Imported text belongs to the snapshot, even when it matches a translation key.
+            if args.input.is_some() {
+                eprintln!("{warning}");
+            } else {
+                eprintln!("{}", tr(warning));
+            }
         }
     }
     normalize(&raw).map_err(anyhow::Error::msg)
 }
-fn rows(a: &Args, snapshot: &Snapshot) -> Result<Vec<Value>> {
-    let local = if a.connected() {
+
+fn rows(args: &Args, snapshot: &Snapshot) -> Result<Vec<Value>> {
+    let local_marks = if args.connected() {
         marks::read(snapshot)?
     } else {
         json!({})
     };
-    diffround_core::workspace::rows(snapshot, &a.filters(), &local).map_err(anyhow::Error::msg)
+    diffround_core::workspace::rows(snapshot, &args.filters(), &local_marks)
+        .map_err(anyhow::Error::msg)
 }
 
-mod output;
-fn run(mut a: Args) -> Result<()> {
-    let direct = !(a.github.is_empty() && a.gitlab.is_empty() && a.bitbucket.is_empty());
-    ensure!(
-        !direct || a.input.is_none(),
-        "Escolha --input ou conectores diretos, nunca os dois."
-    );
-    ensure!(
-        direct || (!a.public && a.viewer.is_none()),
-        "Estas opções exigem um conector."
-    );
-    ensure!(
-        (1..=20).contains(&a.limit),
-        "O limite deve ficar entre 1 e 20 mudanças, por repositório."
-    );
-    let cmd = a.command.as_str();
-    ensure!(
-        matches!(cmd, "serve" | "start") || (!a.open && a.port.is_none()),
-        "--open e --port são opções de serve."
-    );
-    ensure!(
-        cmd == "watch"
-            || (!a.once && !a.new && !a.reviews && a.interval.is_none() && a.timeout.is_none()),
-        "Opção exclusiva de watch."
-    );
-    ensure!(
-        cmd == "open" || (!a.explain && a.agent.is_none() && a.dir.is_none()),
-        "Opção exclusiva de open."
-    );
-    ensure!(
-        a.lane.is_empty()
-            || (matches!(cmd, "list" | "next")
-                && matches!(a.lane.as_str(), "first" | "again" | "author" | "other")),
-        "Fila inválida."
-    );
-    match cmd {
+fn run(args: Args) -> Result<()> {
+    args.validate()?;
+    match args.command.as_str() {
         "connect" | "connections" | "disconnect" | "logout" | "discover" => {
-            return providers::configure(&a);
+            providers::configure(&args)
         }
-        "prompt" => return agents::run(&a, None, &[]),
-        "trophies" => return marks::show(a.json),
+        "prompt" => agents::run(&args, None, &[]),
+        "trophies" => marks::show(args.json),
         "serve" | "start" => {
             #[cfg(feature = "dashboard")]
-            return server::run(a);
+            return server::run(args);
             #[cfg(not(feature = "dashboard"))]
             bail!("Dashboard indisponível nesta instalação.")
         }
-        "mcp" => return mcp::run(&a),
-        "watch" => return watch::run(&a),
-        "context" | "explain" | "brief" | "open" | "inbox" => {}
+        "mcp" => mcp::run(&args),
+        "watch" => watch::run(&args),
+        "context" | "explain" | "brief" | "open" | "inbox" => run_queue_command(args),
         "list" | "next" | "mine" | "active" | "approved" | "review" | "releases" | "metrics"
-            if a.params.is_empty() => {}
+            if args.params.is_empty() =>
+        {
+            run_queue_command(args)
+        }
         _ => bail!("Comando inválido. Consulte diffround --help."),
     }
-    if !direct && a.connected() && !providers::configured()? {
-        a.demo = true
+}
+
+fn run_queue_command(mut args: Args) -> Result<()> {
+    // Only one-shot queue commands fall back to the demo on an empty profile.
+    if !args.has_direct_connectors() && args.connected() && !providers::configured()? {
+        args.demo = true;
     }
-    let data = load(&a)?;
-    if matches!(cmd, "list" | "next") {
-        return output::list(&a, &data);
+    let snapshot = load(&args)?;
+    let command = args.command.as_str();
+    if matches!(command, "list" | "next") {
+        return output::list(&args, &snapshot);
     }
-    let items = rows(&a, &data)?;
-    match cmd {
-        "context" | "brief" | "explain" | "open" => agents::run(&a, Some(&data), &items),
-        "inbox" => output::inbox(&a, &data, &items),
-        _ => output::view(&a, &data, &items),
+
+    let items = rows(&args, &snapshot)?;
+    match command {
+        "context" | "brief" | "explain" | "open" => agents::run(&args, Some(&snapshot), &items),
+        "inbox" => output::inbox(&args, &snapshot, &items),
+        "metrics" => output::metrics(&args, &snapshot, &items),
+        _ => output::view(&args, &items),
     }
 }
+
+fn render_help(mut command: clap::Command) -> String {
+    if i18n::language() != "pt-BR" {
+        return command.render_help().to_string();
+    }
+
+    command = command
+        .about("DiffRound · Sua fila de revisão")
+        .mut_arg("lang", |arg| {
+            arg.help("Idioma (substitui DIFFROUND_LANG e as configurações do sistema)")
+        })
+        .mut_arg("help", |arg| arg.help("Mostrar ajuda"));
+    command
+        .render_help()
+        .to_string()
+        .replace("Commands:", "Comandos:")
+        .replace("Usage:", "Uso:")
+        .replace("Options:", "Opções:")
+        .replace("Arguments:", "Argumentos:")
+        .replace("Print version", "Mostrar versão")
+        .replace("possible values:", "valores possíveis:")
+        .replace("default:", "padrão:")
+}
+
 fn main() {
-    // Clap renders help before returning parsed arguments.
-    let mut command = Args::command().disable_help_flag(true).arg(
+    // Defer help until we know the language requested on the command line.
+    let command = Args::command().disable_help_flag(true).arg(
         clap::Arg::new("help")
             .long("help")
             .short('h')
@@ -228,36 +287,14 @@ fn main() {
             .help("Print help"),
     );
     let matches = command.clone().get_matches();
-    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     i18n::init(args.lang.as_deref());
     if matches.get_flag("help") {
-        if i18n::language() == "pt-BR" {
-            command = command
-                .about("DiffRound · Sua fila de revisão")
-                .mut_arg("lang", |a| {
-                    a.help("Idioma (substitui DIFFROUND_LANG e as configurações do sistema)")
-                })
-                .mut_arg("help", |a| a.help("Mostrar ajuda"));
-            println!(
-                "{}",
-                command
-                    .render_help()
-                    .to_string()
-                    .replace("Commands:", "Comandos:")
-                    .replace("Usage:", "Uso:")
-                    .replace("Options:", "Opções:")
-                    .replace("Arguments:", "Argumentos:")
-                    .replace("Print version", "Mostrar versão")
-                    .replace("possible values:", "valores possíveis:")
-                    .replace("default:", "padrão:")
-            );
-        } else {
-            println!("{}", command.render_help());
-        }
+        println!("{}", render_help(command));
         return;
     }
-    if let Err(e) = run(args) {
-        eprintln!("{}", tr(&e.to_string()));
-        std::process::exit(1)
+    if let Err(error) = run(args) {
+        eprintln!("{}", tr(&error.to_string()));
+        std::process::exit(1);
     }
 }
