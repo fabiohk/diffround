@@ -1,56 +1,111 @@
-import demo from '../../../crates/cli/demo.json';
-import {engine} from './engine';
+// The local server and the offline engine share this view of the queue.
 export type Action = 'take' | 'return' | 'hide' | 'restore';
+
 export interface Row {
-  key:string; repo:string; number:number; title:string; reason:string;
-  instance:string; stack:string; author:string; authorLabel?:string;
-  identity:{provider:string}; section:string; group:string;
-  size?:{files:number; additions:number; deletions:number};
-  age?:number; churn?:number; ci:string; webUrl?:string;
-  hidden:boolean; taken:boolean; pending:boolean; yours:boolean;
-  releaseChecklist?:{covered:unknown[];warnings:string[];total:number};
-  lane:string; head:string; viewer:string; step?:{text:string};
-}
-export interface Payload {
-  rows:Row[]; mode:string; prompts?:Prompts; trophies?:{trophies:Trophy[]};
-}
-export const native = !!document.querySelector('meta[name="diffround-local"]');
-export async function request<T=Payload>(path:string, body?:unknown):Promise<T> {
-  const response = await fetch('/api/'+path, {
-    method:body === undefined ? 'GET':'POST',
-    headers:{'X-DiffRound-Request':'1','Content-Type':'application/json'},
-    body:JSON.stringify(body), cache:'no-store'
-  });
-  if(!response.ok) throw new Error('Não foi possível atualizar a fila.');
-  return response.json();
-}
-type Marks = Record<string,{taken?:boolean; hidden?:boolean}>;
-export function demoSource(round:boolean){
-  const raw=structuredClone(demo);
-  if(round){
-    raw.asOf='2026-12-08T16:00:00Z';
-    raw.prs=raw.prs.map(p=>p.identity.project==='atlas/infra'&&p.number===16
-      ? {...p,head:'b',linearCommits:['a','b'],ci:'passed'}:p);
-  }
-  return raw;
+  key: string;
+  identity: { provider: string };
+  instance: string;
+  repo: string;
+  number: number;
+  title: string;
+  stack: string;
+  author: string;
+  authorLabel?: string;
+  viewer: string;
+  head: string;
+  webUrl?: string;
+
+  section: string;
+  group: string;
+  lane: string;
+  reason: string;
+  step?: { text: string };
+  hidden: boolean;
+  taken: boolean;
+  pending: boolean;
+  yours: boolean;
+
+  ci: string;
+  age?: number;
+  churn?: number;
+  size?: { files: number; additions: number; deletions: number };
+  releaseChecklist?: { covered: unknown[]; warnings: string[]; total: number };
 }
 
-export function demoState():{round:boolean;marks:Marks}{
-  try{
-    const state=JSON.parse(preference('inbox-v2','{}'));
-    if(state?.v===3 && typeof state.local==='object' && state.local)
-      return {round:state.round===1,marks:state.local};
-  }catch { /* Start fresh if saved data is unreadable. */ }
-  return {round:false,marks:{}};
+export interface Prompts {
+  review: string;
+  explain: string;
 }
-export function offlineRows(snapshot:unknown,marks:Marks,history:unknown,took?:Row){
-  return engine<{rows:Row[];history:unknown;trophies:Trophy[]}>({op:'rows',snapshot,marks,history,took});
+
+export interface Trophy {
+  name: string;
+  description: string;
+  value: number;
+  goal: number;
+  unlocked: boolean;
 }
-export function preference(key:string, fallback:string){
-  try { return localStorage.getItem(key==='theme'?'diffround.theme.v1':'diffround-'+key) ?? fallback; } catch {return fallback;}
+
+// These values come from the API. Localize them only when displaying them.
+export const modes = {
+  loading: 'Carregando…',
+  demo: 'Demo com dados fictícios',
+  snapshot: 'Snapshot local',
+  connected: 'Conectores · Só leitura',
+  disconnected: 'Sem conexões',
+} as const;
+
+export interface Payload {
+  rows: Row[];
+  mode: (typeof modes)[keyof typeof modes];
+  prompts?: Prompts;
+  trophies?: { trophies: Trophy[] };
 }
-export function save(key:string,value:string){
-  try {localStorage.setItem(key==='theme'?'diffround.theme.v1':'diffround-'+key,value);} catch { /* storage disabled */ }
+
+export const native = !!document.querySelector('meta[name="diffround-local"]');
+
+export async function request<T = Payload>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch('/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'X-DiffRound-Request': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error('Não foi possível atualizar a fila.');
+  return response.json();
 }
-export interface Prompts {review:string;explain:string}
-export interface Trophy {name:string;description:string;value:number;goal:number;unlocked:boolean}
+
+const MAX_SNAPSHOT_BYTES = 5 * 1024 * 1024;
+
+export async function readSnapshot(file: File): Promise<unknown> {
+  if (file.size > MAX_SNAPSHOT_BYTES) throw new Error('Snapshot exceeds 5 MiB');
+  return JSON.parse(await file.text());
+}
+
+export function downloadSnapshot(snapshot: unknown) {
+  const json = JSON.stringify(snapshot, null, 2);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  link.download = 'snapshot.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function storageKey(key: string) {
+  return key === 'theme' ? 'diffround.theme.v1' : 'diffround-' + key;
+}
+
+export function preference(key: string, fallback: string) {
+  try {
+    return localStorage.getItem(storageKey(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function save(key: string, value: string) {
+  try {
+    localStorage.setItem(storageKey(key), value);
+  } catch {
+    // Preferences still work for this session when storage is disabled.
+  }
+}

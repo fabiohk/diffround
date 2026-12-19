@@ -1,182 +1,276 @@
 <script lang="ts">
-  import {label, display, language, chooseLanguage} from './i18n.svelte';
-  import Connections from "./Connections.svelte";
-  import {onMount} from 'svelte';
-  import {uiGroups,uiViews,uiMarks} from './views';
-  import {native,request,demoSource,demoState,offlineRows,preference,save,type Payload,type Row,type Action,type Prompts,type Trophy} from './dashboard';
+  import { onMount } from 'svelte';
+  import Connections from './Connections.svelte';
   import Inspector from './Inspector.svelte';
   import Packet from './Packet.svelte';
+  import QueueGroups from './QueueGroups.svelte';
+  import { label, display, language, chooseLanguage } from './i18n.svelte';
+  import { uiViews, uiMarks } from './views';
+  import {
+    modes,
+    native,
+    request,
+    preference,
+    save,
+    readSnapshot,
+    downloadSnapshot,
+    type Payload,
+    type Row,
+    type Action,
+    type Prompts,
+    type Trophy,
+  } from './dashboard';
+  import { OfflineQueue } from './offline';
+  import { defaultFilters, filterQueue, nextReview } from './queue';
 
-  $effect(()=>{
-    document.documentElement.lang=language.code;
-    document.title='DiffRound · '+label('Sua fila de revisão');
+  const REFRESH_INTERVAL_MS = 2 * 60 * 1000;
+  const menu = {
+    trophies: 'Troféus',
+    source: 'Fonte de dados',
+    connections: 'Conexões',
+    prompts: 'Prompts',
+  } as const;
+  const icons = {
+    trophies: 'trophy',
+    source: 'box',
+    connections: 'layers',
+    prompts: 'code',
+  } as const;
+  const sheetTitles = { ...menu, details: 'Detalhes', packet: 'Contexto pro agente' } as const;
+  type Sheet = keyof typeof sheetTitles;
+  type View = keyof typeof uiViews;
+  const views = Object.keys(uiViews) as View[];
+
+  let dialog: HTMLDialogElement;
+  let snapshotInput: HTMLInputElement;
+  let sheet = $state<Sheet>('source');
+  let theme = $state(preference('theme', 'system'));
+  let autoRefresh = $state(preference('auto-refresh', 'on') === 'on');
+  let busy = $state(false);
+  let error = $state('');
+
+  const offline = native ? null : new OfflineQueue();
+  let mode = $state<Payload['mode']>(native ? modes.loading : modes.demo);
+  let simulatedCommit = $state(offline?.simulated ?? false);
+  let isDemo = $derived(mode === modes.demo);
+  let isConnected = $derived(mode === modes.connected);
+  let prompts = $state<Prompts>({ review: '', explain: '' });
+  let promptDraft = $state<Prompts>({ review: '', explain: '' });
+  let trophies = $state.raw<Trophy[]>([]);
+  let unlockedCount = $derived(trophies.filter((trophy) => trophy.unlocked).length);
+
+  // Apply filters before splitting the queue into tabs so their counts match the feed.
+  let allRows = $state.raw<Row[]>([]);
+  let filters = $state(defaultFilters());
+  let filtersOpen = $state(false);
+  let view = $state<View>('now');
+  let selectedKey = $state('');
+  let repositories = $derived([...new Set(allRows.map((row) => row.repo))].sort());
+  let origins = $derived([...new Set(allRows.map((row) => row.instance))].sort());
+
+  // Imported and live titles belong to users. Only translate the built-in demo.
+  let displayRows = $derived(
+    isDemo && language.code === 'en'
+      ? allRows.map((row) => ({ ...row, title: display(row.title) }))
+      : allRows,
+  );
+  let filteredRows = $derived(filterQueue(displayRows, filters));
+  let visible = $derived(filteredRows.filter((row) => row.section === view));
+  let current = $derived(visible.find((row) => row.key === selectedKey) ?? visible[0]);
+  let next = $derived(nextReview(visible));
+
+  function resetQueueView() {
+    view = 'now';
+    filters = defaultFilters();
+    selectedKey = '';
+  }
+
+  function show(id: Sheet) {
+    sheet = id;
+    if (id === 'prompts') promptDraft = { ...prompts };
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function select(row: Row) {
+    selectedKey = row.key;
+    if (matchMedia('(max-width:860px)').matches) show('details');
+  }
+
+  $effect(() => {
+    document.documentElement.lang = language.code;
+    document.title = 'DiffRound · ' + label('Sua fila de revisão');
   });
 
-  const MAX_SNAPSHOT_BYTES=5*1024*1024;
-  type View=keyof typeof uiViews;
-  const views=Object.keys(uiViews) as View[];
-  const menu={trophies:'Troféus',source:'Fonte de dados',connections:'Conexões',prompts:'Prompts'} as const;
-  type Sheet=keyof typeof menu|'details'|'packet';
-  const icons={trophies:'trophy',source:'box',connections:'layers',prompts:'code'} as const;
-  let sheet=$state<Sheet>('source');
-  let dialog:HTMLDialogElement;
-  let input:HTMLInputElement;
-  let view=$state<View>('now');
-  let query=$state(''),selected=$state(''),repo=$state(''),origin=$state(''),sort=$state('priority');
-  let filters=$state(false),busy=$state(false);
-  let mode=$state(native?'Carregando…':'Demo com dados fictícios'),error=$state('');
-  let autoRefresh=$state(preference('auto-refresh','on')==='on');
-  let theme=$state(preference('theme','system'));
-  let prompts=$state<Prompts>({review:'',explain:''});
-  let draft=$state<Prompts>({review:'',explain:''});
-  const saved=demoState();
-  let round=$state(!native&&saved.round);
-  let demo=$state(!native);
-  let source:unknown=native?null:demoSource(saved.round);
-
-  let marks=saved.marks;
-
-  function saveDemo(){
-    if(demo)save('inbox-v2',JSON.stringify({v:3,round:Number(round),local:marks}));
-  }
-  function seed(advanced:boolean){
-    demo=true;round=advanced;
-    if(!advanced){marks={};history=null;}
-    source=demoSource(round);
-    applyOffline(offlineRows(source,marks,history));saveDemo();dialog.close();
-    view='now';query=selected=repo=origin='';sort='priority';
-    mode='Demo com dados fictícios';
-  }
-  async function download(){
-    const snapshot=native?await request('export',{}):source;
-    const link=document.createElement('a');
-    link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
-    link.download='snapshot.json';link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-  }
-  let history:unknown=null;
-  let trophies=$state.raw<Trophy[]>([]);
-  let all=$state.raw<Row[]>([]);
-  function applyOffline(result:ReturnType<typeof offlineRows>){
-    history=result.history;
-    trophies=result.trophies;
-    all=result.rows;
-  }
-  if(!native){
-    try{applyOffline(offlineRows(source,marks,history));}
-    catch{error='Não foi possível iniciar o motor de revisão. Recarregue a página.';}
-  }
-  // Only the built-in demo has translated titles. Leave snapshots and provider data intact.
-  let items=$derived(mode==='Demo com dados fictícios' && language.code==='en'
-    ? all.map(row=>({...row,title:display(row.title)})) : all);
-  let rows=$derived.by(()=>{
-    const needle=query.trim().toLowerCase();
-    const result=items.filter(p=>(!repo||repo===p.repo)&&(!origin||origin===p.instance)&&
-      [p.repo,'#'+p.number,p.title,p.stack,p.author,p.authorLabel].join(' ').toLowerCase().includes(needle));
-    if(sort==='oldest') result.sort((a,b)=>(b.age??-1)-(a.age??-1));
-    if(sort==='size') result.sort((a,b)=>(a.churn??Infinity)-(b.churn??Infinity));
-    return result;
+  $effect(() => {
+    const darkMode = matchMedia('(prefers-color-scheme: dark)');
+    function applyTheme() {
+      const systemTheme = darkMode.matches ? 'dark' : 'light';
+      document.documentElement.dataset.diffTheme = theme === 'system' ? systemTheme : theme;
+    }
+    applyTheme();
+    save('theme', theme);
+    darkMode.addEventListener('change', applyTheme);
+    return () => darkMode.removeEventListener('change', applyTheme);
   });
-  let visible=$derived(rows.filter(row=>row.section===view));
-  let current=$derived(visible.find(row=>row.key===selected)??visible[0]);
-  let groups=$derived(uiGroups[view].map(([tag,label])=>({label,items:visible.filter(row=>row.group===tag)})));
-  let next=$derived(visible.find(p=>!p.yours&&p.lane==='again')??visible.find(p=>!p.yours));
 
-  $effect(()=>{
-    const system=matchMedia('(prefers-color-scheme: dark)');
-    function apply(){document.documentElement.dataset.diffTheme=theme==='system'?(system.matches?'dark':'light'):theme;}
-    apply();save('theme',theme);
-    system.addEventListener('change',apply);
-    return ()=>system.removeEventListener('change',apply);
+  function updateQueue(payload: Payload) {
+    allRows = payload.rows;
+    mode = payload.mode;
+    if (payload.prompts) prompts = payload.prompts;
+    if (payload.trophies) trophies = payload.trophies.trophies;
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    error = '';
+    try {
+      await action();
+    } catch {
+      error = 'Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  if (offline) {
+    try {
+      updateQueue(offline.rows());
+    } catch {
+      error = 'Não foi possível iniciar o motor de revisão. Recarregue a página.';
+    }
+  }
+
+  function refresh() {
+    return run(async () => updateQueue(await request('refresh', {})));
+  }
+
+  onMount(() => {
+    if (!native) return;
+    void run(async () => updateQueue(await request('rows')));
+    const timer = setInterval(() => {
+      if (autoRefresh && isConnected && !document.hidden && !dialog.open) void refresh();
+    }, REFRESH_INTERVAL_MS);
+    return () => clearInterval(timer);
   });
-  function update(payload:Payload){
-    all=payload.rows;mode=payload.mode;
-    if(payload.prompts) prompts=payload.prompts;
-    if(payload.trophies) trophies=payload.trophies.trophies;
-  }
-  async function run(action:()=>Promise<void>){
-    if(busy)return;
-    busy=true;error='';
-    try{await action();}catch{error='Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';}
-    finally{busy=false;}
-  }
-  onMount(()=>{
-    if(!native)return;
-    void run(async()=>update(await request('rows')));
-    const timer=setInterval(()=>{
-      if(autoRefresh&&!document.hidden&&!dialog.open&&mode==='Conectores · Só leitura')
-        void run(async()=>update(await request('refresh',{})));
-    },120000);
-    return ()=>clearInterval(timer);
-  });
-  function show(id:Sheet){
-    sheet=id;
-    if(id==='prompts')draft={...prompts};
-    if(!dialog.open)dialog.showModal();
-  }
-  function select(row:Row){
-    selected=row.key;
-    if(matchMedia('(max-width:860px)').matches)show('details');
-  }
-  function mark(action:Action){
-    const row=current;
-    if(!row)return;
+
+  function mark(action: Action) {
+    const row = current;
+    if (!row) return;
     dialog.close();
-    void run(async()=>{
-      if(native){
-        update(await request('mark',{key:row.key,action}));
-      }
-      else{
-        const local=marks[row.key]??={};
-        if(action==='take'||action==='return') local.taken=action==='take';
-        else local.hidden=action==='hide';
-        applyOffline(offlineRows(source,marks,history,action==='take'?row:undefined));
-        saveDemo();
-      }
-      selected='';
+    void run(async () => {
+      const payload = offline
+        ? offline.mark(row, action)
+        : await request('mark', { key: row.key, action });
+      updateQueue(payload);
+      selectedKey = '';
     });
   }
-  function load(){
-    const file=input.files?.[0];input.value='';
-    if(!file)return;
+
+  function importSnapshot() {
+    const file = snapshotInput.files?.[0];
+    snapshotInput.value = '';
+    if (!file) return;
     dialog.close();
-    void run(async()=>{
-      if(file.size>MAX_SNAPSHOT_BYTES)throw new Error();
-      const raw=JSON.parse(await file.text());
-      if(native)update(await request('import',raw));
-      else{
-        applyOffline(offlineRows(raw,{},null));source=raw;demo=false;marks={};
-        mode='Snapshot local';
-      }
-      view='now';query=selected=repo=origin='';sort='priority';
+    void run(async () => {
+      const snapshot = await readSnapshot(file);
+      const payload = offline
+        ? offline.importSnapshot(snapshot)
+        : await request('import', snapshot);
+      updateQueue(payload);
+      resetQueueView();
+    });
+  }
+
+  function exportSnapshot() {
+    return run(async () => {
+      const snapshot = offline ? offline.snapshot : await request<unknown>('export', {});
+      downloadSnapshot(snapshot);
+    });
+  }
+
+  function savePrompts() {
+    return run(async () => {
+      prompts = native ? await request<Prompts>('prompts', promptDraft) : { ...promptDraft };
+      dialog.close();
+    });
+  }
+
+  function changeDemo(action: 'simulate' | 'restore') {
+    const simulate = action === 'simulate';
+    if (offline) {
+      updateQueue(offline.loadDemo(simulate));
+      simulatedCommit = simulate;
+      resetQueueView();
+      dialog.close();
+      return;
+    }
+    return run(async () => {
+      updateQueue(await request(simulate ? 'simulate' : 'refresh', {}));
+      simulatedCommit = simulate;
+      if (!simulate) dialog.close();
     });
   }
 </script>
-{#snippet icon(name:keyof typeof uiMarks)}
-  <span class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">{@html uiMarks[name]}</svg></span>
+
+{#snippet icon(name: keyof typeof uiMarks)}
+  <span class="icon" aria-hidden="true">
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.55"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      {@html uiMarks[name]}
+    </svg>
+  </span>
 {/snippet}
 <a class="skip" href="#queue-heading">{label('Ir para a fila')}</a>
 <div class="shell">
   <aside class="rail">
     <div class="brand">
-      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true"><rect width="36" height="36" rx="9" fill="currentColor"/><path d="M9.5 23.5 21 12m-3.5 13 9-9m-4 9h4v-4" stroke="#13233b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13" cy="13" r="2" fill="#13233b"/></svg>
-      <div><strong>DiffRound</strong><span>{label('Fila de revisão')}</span></div>
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <rect width="36" height="36" rx="9" fill="currentColor" />
+        <path
+          d="M9.5 23.5 21 12m-3.5 13 9-9m-4 9h4v-4"
+          stroke="#13233b"
+          stroke-width="2.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle cx="13" cy="13" r="2" fill="#13233b" />
+      </svg>
+      <div>
+        <strong>DiffRound</strong>
+        <span>{label('Fila de revisão')}</span>
+      </div>
     </div>
     <nav id="nav" aria-label={label('Visualizações')}>
       {#each views as key}
-        <button class="nav-item" data-view={key} aria-current={view === key ? 'page' : undefined}
-          onclick={() => { view = key; selected = ''; }}>
-          {@render icon(key==='now'?'inbox':key)}<span class="label">{label(uiViews[key].name)}</span>
-          <span class="counter">{rows.filter(row => row.section === key).length}</span>
+        <button
+          class="nav-item"
+          data-view={key}
+          aria-current={view === key ? 'page' : undefined}
+          onclick={() => {
+            view = key;
+            selectedKey = '';
+          }}
+        >
+          {@render icon(key === 'now' ? 'inbox' : key)}
+          <span class="label">{label(uiViews[key].name)}</span>
+          <span class="counter">{filteredRows.filter((row) => row.section === key).length}</span>
         </button>
       {/each}
     </nav>
     <div class="rail-bottom">
       {#each Object.keys(menu) as id}
-        {@const key=id as keyof typeof menu}
-        <button id={key} class="rail-link" aria-label={label(menu[key])} onclick={()=>show(key)}>
-          {@render icon(icons[key])}<span class="rail-text">{label(menu[key])}</span>
-          {#if key==='trophies'}<span class="trophy-count">{trophies.filter(t=>t.unlocked).length}</span>{/if}
+        {@const key = id as keyof typeof menu}
+        <button id={key} class="rail-link" aria-label={label(menu[key])} onclick={() => show(key)}>
+          {@render icon(icons[key])}
+          <span class="rail-text">{label(menu[key])}</span>
+          {#if key === 'trophies'}<span class="trophy-count">{unlockedCount}</span>{/if}
         </button>
       {/each}
       <div class="rail-note"><b id="mode">{display(mode)}</b></div>
@@ -184,138 +278,250 @@
   </aside>
   <main id="main">
     <header class="worktop">
-      <div class="statusline"><span class="eyebrow">WORKSPACE</span><b>{label('Fila pessoal')}</b></div>
+      <div class="statusline">
+        <span class="eyebrow">WORKSPACE</span>
+        <b>{label('Fila pessoal')}</b>
+      </div>
       <label class="theme-picker">
         <span>{label('Idioma')}</span>
-        <select id="language" value={language.code} onchange={e=>chooseLanguage(e.currentTarget.value)}>
+        <select
+          id="language"
+          value={language.code}
+          onchange={(e) => chooseLanguage(e.currentTarget.value)}
+        >
           <option lang="en" value="en">EN</option>
           <option lang="pt-BR" value="pt-BR">PT-BR</option>
         </select>
       </label>
-      <label class="theme-picker"><span>{label('Tema')}</span>
-        <select bind:value={theme}><option value="system">{label('Sistema')}</option><option value="light">{label('Claro')}</option><option value="dark">{label('Escuro')}</option></select>
+      <label class="theme-picker">
+        <span>{label('Tema')}</span>
+        <select bind:value={theme}>
+          <option value="system">{label('Sistema')}</option>
+          <option value="light">{label('Claro')}</option>
+          <option value="dark">{label('Escuro')}</option>
+        </select>
       </label>
-      {#if native && mode==='Demo com dados fictícios'}
-        <button id="refresh" class="quiet" disabled={busy||round} onclick={()=>run(async()=>{update(await request('simulate',{}));round=true;})}>{@render icon('refresh')} {label('Simular novo commit')}</button>
+      {#if isDemo}
+        <button
+          id="refresh"
+          class="quiet"
+          disabled={(native && busy) || simulatedCommit}
+          onclick={() => changeDemo('simulate')}
+        >
+          {@render icon('refresh')}
+          {label('Simular novo commit')}
+        </button>
       {:else if native}
-        <button id="refresh" class="quiet" disabled={busy} onclick={()=>run(async()=>update(await request('refresh',{})))}>{@render icon('refresh')} {label('Atualizar')}</button>
-      {:else if demo}
-        <button id="refresh" class="quiet" disabled={round} onclick={()=>seed(true)}>{@render icon('refresh')} {label('Simular novo commit')}</button>
+        <button id="refresh" class="quiet" disabled={busy} onclick={refresh}>
+          {@render icon('refresh')}
+          {label('Atualizar')}
+        </button>
       {/if}
     </header>
     {#if error}<p role="alert">{display(error)}</p>{/if}
     <div class="workgrid">
-    <section class="queue" aria-labelledby="queue-heading">
-      <header class="queue-head">
-        <div class="queue-kicker">
-          <span class="eyebrow">{visible.length} {label(visible.length===1?'mudança':'mudanças')}</span>
-          {#if view==='now' && next}<button id="next" class="next" onclick={()=>next&&select(next)}>{label('Pegar próximo')}</button>{/if}
+      <section class="queue" aria-labelledby="queue-heading">
+        <header class="queue-head">
+          <div class="queue-kicker">
+            <span class="eyebrow">
+              {visible.length}
+              {label(visible.length === 1 ? 'mudança' : 'mudanças')}
+            </span>
+            {#if view === 'now' && next}<button
+                id="next"
+                class="next"
+                onclick={() => next && select(next)}
+              >
+                {label('Pegar próximo')}
+              </button>{/if}
+          </div>
+          <h1 id="queue-heading" tabindex="-1">{label(uiViews[view].title)}</h1>
+          <p id="queue-description">{label(uiViews[view].description)}</p>
+        </header>
+        <div class="tools">
+          <label class="search">
+            {@render icon('search')}
+            <input
+              id="search"
+              type="search"
+              bind:value={filters.query}
+              placeholder={label('Buscar título, repo ou #PR')}
+              aria-label={label('Buscar na fila')}
+            />
+          </label>
+          <button
+            id="filters"
+            class="quiet"
+            aria-expanded={filtersOpen}
+            onclick={() => (filtersOpen = !filtersOpen)}
+          >
+            {@render icon('filter')}{label('Filtros')}
+          </button>
         </div>
-        <h1 id="queue-heading" tabindex="-1">{label(uiViews[view].title)}</h1>
-        <p id="queue-description">{label(uiViews[view].description)}</p>
-      </header>
-      <div class="tools">
-        <label class="search">{@render icon('search')}<input id="search" type="search" bind:value={query} placeholder={label('Buscar título, repo ou #PR')} aria-label={label('Buscar na fila')}></label>
-        <button id="filters" class="quiet" aria-expanded={filters} onclick={()=>filters=!filters}>{@render icon('filter')}{label('Filtros')}</button>
-      </div>
-      <div class="filter-panel" hidden={!filters}>
-        <label>{label('Repositório')}<select id="repo" bind:value={repo}><option value="">{label('Todos')}</option>
-          {#each [...new Set(all.map(p=>p.repo))].sort() as name}<option>{name}</option>{/each}
-        </select></label>
-        <label>{label('Origem')}<select id="origin" bind:value={origin}><option value="">{label('Todas')}</option>
-          {#each [...new Set(all.map(p=>p.instance))].sort() as name}<option>{name}</option>{/each}
-        </select></label>
-        <label>{label('Ordenação')}<select id="sort" bind:value={sort}><option value="priority">{label('Prioridade')}</option><option value="oldest">{label('Mais antigos')}</option><option value="size">{label('Menor mudança')}</option></select></label>
-      </div>
-      <div id="feed">
-        {#each groups as group}
-          {#if group.items.length}
-            <section class="group" aria-label={label(group.label)}>
-              <h2>{label(group.label)} <span>{group.items.length}</span></h2>
-              <div class="group-list">
-                {#each group.items as row (row.key)}
-                  <div class="entry">
-                    <button data-key={row.key} aria-current={current?.key === row.key}
-                      onclick={()=>select(row)}>
-                      <span class="repo-mark" aria-hidden="true">{row.repo.split('/').at(-1)?.slice(0,2).toUpperCase()}</span>
-                      <span>
-                        <span class="entry-title">{row.title}</span>
-                        <span class="entry-meta">
-                          <b>{row.repo} #{row.number}</b>
-                          <span>{row.authorLabel || row.author}</span>
-                          <span>{row.identity.provider}</span>
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                {/each}
-              </div>
-            </section>
-          {/if}
-        {/each}
-        {#if !visible.length}<p role="status">{label('Nenhuma mudança encontrada.')}</p>
-          {#if native && !all.length && !busy}<button class="primary" onclick={()=>show('connections')}>{label('Configurar conexões')}</button>{/if}{/if}
-      </div>
-    </section>
-    <aside id="inspector" class="inspector" aria-label={label('Contexto da mudança')}>
-      {#if current}<Inspector row={current} {mark} packet={()=>show('packet')}/>{:else}<p class="empty-inspect">{label('Selecione uma mudança na fila.')}</p>{/if}
-    </aside>
+        <div class="filter-panel" hidden={!filtersOpen}>
+          <label>
+            {label('Repositório')}
+            <select id="repo" bind:value={filters.repo}>
+              <option value="">{label('Todos')}</option>
+              {#each repositories as name}<option>{name}</option>{/each}
+            </select>
+          </label>
+          <label>
+            {label('Origem')}
+            <select id="origin" bind:value={filters.origin}>
+              <option value="">{label('Todas')}</option>
+              {#each origins as name}<option>{name}</option>{/each}
+            </select>
+          </label>
+          <label>
+            {label('Ordenação')}
+            <select id="sort" bind:value={filters.sort}>
+              <option value="priority">{label('Prioridade')}</option>
+              <option value="oldest">{label('Mais antigos')}</option>
+              <option value="size">{label('Menor mudança')}</option>
+            </select>
+          </label>
+        </div>
+        <div id="feed">
+          <QueueGroups {view} rows={visible} selectedKey={current?.key} onselect={select} />
+          {#if !visible.length}<p role="status">{label('Nenhuma mudança encontrada.')}</p>
+            {#if native && !allRows.length && !busy}<button
+                class="primary"
+                onclick={() => show('connections')}
+              >
+                {label('Configurar conexões')}
+              </button>{/if}{/if}
+        </div>
+      </section>
+      <aside id="inspector" class="inspector" aria-label={label('Contexto da mudança')}>
+        {#if current}<Inspector row={current} {mark} packet={() => show('packet')} />{:else}<p
+            class="empty-inspect"
+          >
+            {label('Selecione uma mudança na fila.')}
+          </p>{/if}
+      </aside>
     </div>
   </main>
 </div>
-<input id="snapshot" hidden type="file" accept=".json,application/json" bind:this={input} onchange={load}>
-<dialog id="dialog" bind:this={dialog} aria-labelledby="dialog-title" onclose={()=>sheet='source'}>
+<input
+  id="snapshot"
+  hidden
+  type="file"
+  accept=".json,application/json"
+  bind:this={snapshotInput}
+  onchange={importSnapshot}
+/>
+<dialog
+  id="dialog"
+  bind:this={dialog}
+  aria-labelledby="dialog-title"
+  onclose={() => (sheet = 'source')}
+>
   <div class="sheet">
     <div class="sheet-head">
-      <h2 id="dialog-title">{label(sheet==='details'?'Detalhes':sheet==='packet'?'Contexto pro agente':menu[sheet])}</h2>
-      <button class="quiet" aria-label={label('Fechar')} onclick={()=>dialog.close()}>{@render icon('close')}</button>
+      <h2 id="dialog-title">{label(sheetTitles[sheet])}</h2>
+      <button class="quiet" aria-label={label('Fechar')} onclick={() => dialog.close()}>
+        {@render icon('close')}
+      </button>
     </div>
-    {#if sheet==='details' && current}
-      <Inspector row={current} {mark} packet={()=>show('packet')}/>
-    {:else if sheet==='packet' && current}
-      <Packet row={current} {prompts} connected={mode==='Conectores · Só leitura'}/>
-    {:else if sheet==='source'}
-      <p>{display(mode)} · {all.length} {label(all.length===1?'mudança':'mudanças')}</p>
-      {#if native && mode==='Conectores · Só leitura'}
-        <label><input type="checkbox" bind:checked={autoRefresh} onchange={e=>save('auto-refresh',e.currentTarget.checked?'on':'off')}> {label('Atualizar a cada 2 minutos')}</label>
+    {#if sheet === 'details' && current}
+      <Inspector row={current} {mark} packet={() => show('packet')} />
+    {:else if sheet === 'packet' && current}
+      <Packet row={current} {prompts} connected={isConnected} />
+    {:else if sheet === 'source'}
+      <p>
+        {display(mode)} · {allRows.length}
+        {label(allRows.length === 1 ? 'mudança' : 'mudanças')}
+      </p>
+      {#if native && isConnected}
+        <label>
+          <input
+            type="checkbox"
+            bind:checked={autoRefresh}
+            onchange={(e) => save('auto-refresh', e.currentTarget.checked ? 'on' : 'off')}
+          />
+          {label('Atualizar a cada 2 minutos')}
+        </label>
       {/if}
-      <button class="primary" data-action="import" onclick={()=>input.click()}>{label('Abrir snapshot')}</button>
-      <button class="secondary" disabled={busy||mode==='Sem conexões'} onclick={()=>run(download)}>{label('Exportar snapshot')}</button>
-      {#if native && mode==='Demo com dados fictícios'}
-        <button class="quiet" onclick={()=>run(async()=>{update(await request('refresh',{}));round=false;dialog.close();})}>{label('Restaurar demonstração')}</button>
-      {:else if !native}
-        <button class="quiet" onclick={()=>seed(false)}>{label('Restaurar demonstração')}</button>
+      <button class="primary" data-action="import" onclick={() => snapshotInput.click()}>
+        {label('Abrir snapshot')}
+      </button>
+      <button
+        class="secondary"
+        disabled={busy || mode === modes.disconnected}
+        onclick={exportSnapshot}
+      >
+        {label('Exportar snapshot')}
+      </button>
+      {#if isDemo || !native}
+        <button class="quiet" onclick={() => changeDemo('restore')}>
+          {label('Restaurar demonstração')}
+        </button>
       {/if}
       <p>{label('Use um snapshot v1 em JSON de até 5 MiB.')}</p>
-    {:else if sheet==='trophies'}
-      {#each trophies as t}
-        <div class="trophy" class:won={t.unlocked}><span class="trophy-mark">{@render icon('trophy')}</span><div><b>{display(t.name)} · {t.value}/{t.goal}</b><span>{display(t.description)}</span></div></div>
+    {:else if sheet === 'trophies'}
+      {#each trophies as trophy}
+        <div class="trophy" class:won={trophy.unlocked}>
+          <span class="trophy-mark">{@render icon('trophy')}</span>
+          <div>
+            <b>{display(trophy.name)} · {trophy.value}/{trophy.goal}</b>
+            <span>{display(trophy.description)}</span>
+          </div>
+        </div>
       {/each}
-    {:else if sheet==='prompts'}
-      <label>{label('Revisão')}<textarea maxlength="1200" bind:value={draft.review}></textarea></label>
-      <label>{label('Explicação')}<textarea maxlength="1200" bind:value={draft.explain}></textarea></label>
-      <button class="primary" disabled={busy} onclick={()=>run(async()=>{
-        prompts=native?await request<Prompts>('prompts',draft):{...draft};dialog.close();
-      })}>{label('Salvar')}</button>
+    {:else if sheet === 'prompts'}
+      <label>
+        {label('Revisão')}
+        <textarea maxlength="1200" bind:value={promptDraft.review}></textarea>
+      </label>
+      <label>
+        {label('Explicação')}
+        <textarea maxlength="1200" bind:value={promptDraft.explain}></textarea>
+      </label>
+      <button class="primary" disabled={busy} onclick={savePrompts}>{label('Salvar')}</button>
       {#if error}<p role="alert">{display(error)}</p>{/if}
-    {:else if sheet==='connections'}
-      <Connections simulate={mode==='Demo com dados fictícios'||mode==='Snapshot local'}/>
+    {:else if sheet === 'connections'}
+      <Connections simulate={isDemo || mode === modes.snapshot} />
     {/if}
   </div>
 </dialog>
+
 <style>
-  .entry-title,.sheet {overflow-wrap:anywhere}
-  [role="alert"],[role="status"] {padding:1rem}
-  @media(max-width:860px){
-    #refresh {font-size:.75rem;padding-inline:4px}
-    .rail-bottom .rail-text {display:none}
-    .rail-bottom .icon {display:inline-flex}
-    .rail-bottom .rail-link {padding:4px}
-    .inspector {display:none}
+  .sheet {
+    overflow-wrap: anywhere;
   }
-  .worktop {grid-template-columns:minmax(0,1fr) auto auto auto}
-  @media(max-width:600px){
-    .worktop {grid-template-columns:auto auto auto;justify-content:space-between}
-    .statusline {display:none}
+  [role='alert'],
+  [role='status'] {
+    padding: 1rem;
+  }
+  @media (max-width: 860px) {
+    #refresh {
+      font-size: 0.75rem;
+      padding-inline: 4px;
+    }
+    .rail-bottom .rail-text {
+      display: none;
+    }
+    .rail-bottom .icon {
+      display: inline-flex;
+    }
+    .rail-bottom .rail-link {
+      padding: 4px;
+    }
+    .inspector {
+      display: none;
+    }
+  }
+  .worktop {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+  }
+  @media (max-width: 600px) {
+    .worktop {
+      grid-template-columns: auto auto auto;
+      justify-content: space-between;
+    }
+    .statusline {
+      display: none;
+    }
   }
 </style>

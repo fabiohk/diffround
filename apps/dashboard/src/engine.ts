@@ -8,7 +8,7 @@ type Exports = {
 function initialize(): Exports {
   const tag = document.querySelector<HTMLMetaElement>('meta[name="diffround-engine"]');
   if (!tag) throw new Error('Motor offline indisponível.');
-  const bytes = Uint8Array.from(atob(tag.content), char => char.charCodeAt(0));
+  const bytes = Uint8Array.from(atob(tag.content), (char) => char.charCodeAt(0));
   const module = new WebAssembly.Module(bytes);
   tag.remove();
   return new WebAssembly.Instance(module).exports as Exports;
@@ -16,10 +16,14 @@ function initialize(): Exports {
 
 let wasm: Exports | undefined;
 export function engine<T>(payload: unknown): T {
-  const api = wasm ??= initialize();
-  const input = new TextEncoder().encode(JSON.stringify({
-    ...Object(payload), now: Date.now(), offset: new Date().getTimezoneOffset()
-  }));
+  const api = (wasm ??= initialize());
+  const input = new TextEncoder().encode(
+    JSON.stringify({
+      ...Object(payload),
+      now: Date.now(),
+      offset: new Date().getTimezoneOffset(),
+    }),
+  );
   const start = api.reserve_input(input.length);
   new Uint8Array(api.memory.buffer, start, input.length).set(input);
   // Rust may grow memory during evaluation. Obtain a fresh view for output.

@@ -9,12 +9,14 @@ export default defineConfig({
     {
       name: 'offline-engine',
       transformIndexHtml() {
-        return [{
-          tag: 'meta',
-          attrs: { name: 'diffround-engine', content: readFileSync('engine.wasm', 'base64') },
-          injectTo: 'head'
-        }];
-      }
-    }
-  ]
+        return [
+          {
+            tag: 'meta',
+            attrs: { name: 'diffround-engine', content: readFileSync('engine.wasm', 'base64') },
+            injectTo: 'head',
+          },
+        ];
+      },
+    },
+  ],
 });

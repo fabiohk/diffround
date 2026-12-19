@@ -7,16 +7,46 @@ import { join } from 'node:path';
 import { root, binary, profile } from './native-demo.ts';
 const out = join(root, 'docs', 'demo');
 const scenes = [
-  { file: 'cli-inbox.svg', title: 'Ready for review', commands: [['inbox', 'now'], ['list', '--lane', 'again']] },
-  { file: 'cli-agent.svg', title: 'Hand off the next review to an agent', commands: [['inbox', 'next'], ['explain', 'next']] },
-  { file: 'cli-open.svg', title: 'Wait for the next review and open it in your agent', commands: [['watch', '--once', '--reviews'], ['open', 'next', '--agent', 'codex', '--dir', '/home/alex/code/api']] },
-  { file: 'cli-releases.svg', title: 'Releases and metrics', commands: [['releases'], ['metrics']] },
+  {
+    file: 'cli-inbox.svg',
+    title: 'Ready for review',
+    commands: [
+      ['inbox', 'now'],
+      ['list', '--lane', 'again'],
+    ],
+  },
+  {
+    file: 'cli-agent.svg',
+    title: 'Hand off the next review to an agent',
+    commands: [
+      ['inbox', 'next'],
+      ['explain', 'next'],
+    ],
+  },
+  {
+    file: 'cli-open.svg',
+    title: 'Wait for the next review and open it in your agent',
+    commands: [
+      ['watch', '--once', '--reviews'],
+      ['open', 'next', '--agent', 'codex', '--dir', '/home/alex/code/api'],
+    ],
+  },
+  {
+    file: 'cli-releases.svg',
+    title: 'Releases and metrics',
+    commands: [['releases'], ['metrics']],
+  },
 ];
 
 const { env, cleanup } = profile();
-const run = (args: string[]) => execFileSync(binary, args, { env, cwd: root, timeout: 15000, encoding: 'utf8' }).trimEnd();
+const run = (args: string[]) =>
+  execFileSync(binary, args, { env, cwd: root, timeout: 15000, encoding: 'utf8' }).trimEnd();
 
-const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' } as Record<string,string>)[c]);
+const esc = (s: string) =>
+  s.replace(
+    /[&<>]/g,
+    (c) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }) as Record<string, string>)[c],
+  );
 const MAX = 92;
 function wrap(line: string) {
   const parts = [];
@@ -32,22 +62,29 @@ function wrap(line: string) {
   return parts;
 }
 
-function svg(title: string, blocks: { args: string[], text: string }[]) {
+function svg(title: string, blocks: { args: string[]; text: string }[]) {
   const lines = [];
   for (const [i, { args, text }] of blocks.entries()) {
     if (i) lines.push({ kind: 'out', text: '' });
     lines.push({ kind: 'cmd', text: 'diffround ' + args.join(' ') });
-    for (const line of text.split('\n')) for (const part of wrap(line)) lines.push({ kind: 'out', text: part });
+    for (const line of text.split('\n'))
+      for (const part of wrap(line)) lines.push({ kind: 'out', text: part });
   }
-  const cw = 8.4, lh = 20, pad = 22, top = 46;
-  const cols = Math.max(48, ...lines.map(l => [...l.text].length + (l.kind === 'cmd' ? 2 : 0)));
-  const w = Math.ceil(pad * 2 + cols * cw), h = top + pad + lines.length * lh;
-  const rows = lines.map((l, i) => {
-    const y = top + 14 + i * lh;
-    return l.kind === 'cmd'
-      ? `<text x="${pad}" y="${y}"><tspan class="p">$ </tspan><tspan class="c">${esc(l.text)}</tspan></text>`
-      : `<text x="${pad}" y="${y}" class="o">${esc(l.text) || ' '}</text>`;
-  }).join('\n  ');
+  const cw = 8.4,
+    lh = 20,
+    pad = 22,
+    top = 46;
+  const cols = Math.max(48, ...lines.map((l) => [...l.text].length + (l.kind === 'cmd' ? 2 : 0)));
+  const w = Math.ceil(pad * 2 + cols * cw),
+    h = top + pad + lines.length * lh;
+  const rows = lines
+    .map((l, i) => {
+      const y = top + 14 + i * lh;
+      return l.kind === 'cmd'
+        ? `<text x="${pad}" y="${y}"><tspan class="p">$ </tspan><tspan class="c">${esc(l.text)}</tspan></text>`
+        : `<text x="${pad}" y="${y}" class="o">${esc(l.text) || ' '}</text>`;
+    })
+    .join('\n  ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">
   <title>${esc(title)}</title>
   <style>text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}.o{fill:#d6deeb}.p{fill:#7fdbca}.c{fill:#ffffff;font-weight:600}.t{font:13px ui-sans-serif,system-ui,sans-serif;fill:#8b98a9}</style>
@@ -62,7 +99,7 @@ function svg(title: string, blocks: { args: string[], text: string }[]) {
 try {
   mkdirSync(out, { recursive: true });
   for (const scene of scenes) {
-    const blocks = scene.commands.map(command => {
+    const blocks = scene.commands.map((command) => {
       const args = [...command, '--demo'];
       return { args, text: run(args) };
     });

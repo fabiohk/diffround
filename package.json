@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "pnpm --dir apps/dashboard dev",
     "build": "pnpm --dir apps/dashboard build && cargo build --locked -p diffround",
+    "format": "cargo fmt --all && pnpm --dir apps/dashboard format",
     "check": "cargo fmt --all --check && pnpm --dir apps/dashboard check",
     "test": "pnpm --dir apps/dashboard test && cargo test --locked --workspace && cargo build --locked -p diffround && node scripts/check-native.ts",
     "site": "pnpm --dir apps/dashboard build && node site.ts",

@@ -22,7 +22,7 @@ export function label(key: keyof typeof dashboard) {
   return language.code === 'en' ? dashboard[key] : key;
 }
 
-const messages: Record<string,string> = { ...core, ...dashboard };
+const messages: Record<string, string> = { ...core, ...dashboard };
 
 export function display(text: string) {
   if (language.code === 'pt-BR') return text;
@@ -34,13 +34,13 @@ export function display(text: string) {
 const templates = Object.entries(core)
   .filter(([source]) => source.includes('{}'))
   .map(([source, translation]) => {
-    const parts = source.split('{}').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const parts = source.split('{}').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return { pattern: new RegExp('^' + parts.join('(.*?)') + '$', 's'), translation };
   });
 
 export function describe(text: string) {
   if (language.code === 'pt-BR' || Object.hasOwn(messages, text)) return display(text);
-  for (const {pattern, translation} of templates) {
+  for (const { pattern, translation } of templates) {
     const match = pattern.exec(text);
     if (!match) continue;
     let index = 1;
