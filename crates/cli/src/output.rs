@@ -3,7 +3,7 @@
 use crate::{Args, agents, marks};
 use anyhow::{Context, Result, ensure};
 use diffround_core::{
-    Row, Snapshot,
+    Lane, Row, Snapshot,
     i18n::{language, tr},
     queue, workspace,
 };
@@ -31,21 +31,21 @@ fn print_lines(lines: Vec<String>, empty_message: &str) {
     }
 }
 
-fn lane_priority(lane: &str) -> u8 {
+fn lane_priority(lane: Lane) -> u8 {
     match lane {
-        "again" => 0,
-        "first" => 1,
-        "author" => 2,
-        _ => 3,
+        Lane::Again => 0,
+        Lane::First => 1,
+        Lane::Author => 2,
+        Lane::Other => 3,
     }
 }
 
-fn lane_label(lane: &str) -> String {
+fn lane_label(lane: Lane) -> String {
     tr(match lane {
-        "again" => "Voltou pra mim",
-        "first" => "Sem primeira revisão",
-        "author" => "Esperando o autor",
-        _ => "Fora da fila",
+        Lane::Again => "Voltou pra mim",
+        Lane::First => "Sem primeira revisão",
+        Lane::Author => "Esperando o autor",
+        Lane::Other => "Fora da fila",
     })
 }
 
@@ -55,9 +55,9 @@ pub fn list(args: &Args, snapshot: &Snapshot) -> Result<()> {
     // An explicit --lane takes precedence over both commands' default lanes.
     if args.lane.is_empty() {
         rows.retain(|row| match row.lane {
-            "again" | "first" => true,
-            "author" => !next_only,
-            _ => false,
+            Lane::Again | Lane::First => true,
+            Lane::Author => !next_only,
+            Lane::Other => false,
         });
     }
     rows.sort_by_key(|row| lane_priority(row.lane));

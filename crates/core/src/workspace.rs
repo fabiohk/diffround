@@ -1,6 +1,8 @@
 //! Combine the provider queue with local review marks and author actions.
-use super::{Change, Filters, Review, Row, Snapshot, normalized_login, queue, timestamp_ms};
+use super::model::*;
+use super::{Filters, Row, normalized_login, queue, timestamp_ms};
 use chrono::DateTime;
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -20,33 +22,60 @@ fn reviewer_names(list: &[&Review]) -> String {
     }
 }
 
-fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) -> Value {
-    let step = |kind: &str, label: &str, text: &str| {
-        json!({
-            "kind": kind,
-            "label": label,
-            "text": text,
-            "yours": kind != "waiting",
-        })
-    };
-    let wait = |s: &str| step("waiting", "Esperando revisão", s);
-    let changes = |s: &str| step("changes", "Pediram mudanças", s);
-    let merge = &change.extra["merge"];
-    let ci = &change.extra["ci"];
-    if merge == "conflict" {
-        return step(
-            "conflict",
-            "Conflito com a base",
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum StepKind {
+    Waiting,
+    Changes,
+    Conflict,
+    Ci,
+    Ready,
+}
+
+#[derive(Serialize)]
+struct AuthorStep {
+    kind: StepKind,
+    label: &'static str,
+    text: String,
+    yours: bool,
+}
+
+impl AuthorStep {
+    fn new(kind: StepKind, text: &str) -> Self {
+        let label = match kind {
+            StepKind::Waiting => "Esperando revisão",
+            StepKind::Changes => "Pediram mudanças",
+            StepKind::Conflict => "Conflito com a base",
+            StepKind::Ci => "CI falhou",
+            StepKind::Ready => "Pronto pra merge",
+        };
+        Self {
+            kind,
+            label,
+            text: text.into(),
+            yours: kind != StepKind::Waiting,
+        }
+    }
+}
+
+fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) -> AuthorStep {
+    let wait = |text: &str| AuthorStep::new(StepKind::Waiting, text);
+    let changes = |text: &str| AuthorStep::new(StepKind::Changes, text);
+    let merge = change.merge;
+    let ci = change.ci;
+    if merge == MergeStatus::Conflict {
+        return AuthorStep::new(
+            StepKind::Conflict,
             "Tem conflito com a base. Atualize o branch para seguir.",
         );
     }
-    if ci == "failed" {
-        return step("ci", "CI falhou", "O CI falhou no commit atual.");
+    if ci == CiStatus::Failed {
+        return AuthorStep::new(StepKind::Ci, "O CI falhou no commit atual.");
     }
     let requests = decisions
         .iter()
         .copied()
-        .filter(|review| review.state == "CHANGES_REQUESTED")
+        .filter(|review| review.state == ReviewState::ChangesRequested)
         .collect::<Vec<_>>();
     let current_requests = requests
         .iter()
@@ -70,18 +99,20 @@ fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) ->
             reviewer_names(&requests)
         ));
     }
-    if merge == "changes" {
+    if merge == MergeStatus::Changes {
         return changes("A origem diz que há pedido de mudanças.");
     }
-    if ci == "pending" {
+    if ci == CiStatus::Pending {
         return wait("Esperando o CI terminar.");
     }
-    let required = change.extra["approvalsRequired"].as_u64().unwrap_or(1);
-    if merge != "approvals" && change.reviews_complete && approval_count as u64 >= required {
-        return step(
-            "ready",
-            "Pronto pra merge",
-            if ci == "passed" {
+    let required = change.approvals_required.unwrap_or(1);
+    if merge != MergeStatus::Approvals
+        && change.reviews_complete
+        && approval_count as u64 >= required
+    {
+        return AuthorStep::new(
+            StepKind::Ready,
+            if ci == CiStatus::Passed {
                 "Aprovado e com CI verde: pronto pra merge."
             } else {
                 "Aprovado. Confira o CI antes do merge."
@@ -96,7 +127,7 @@ fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) ->
     let prior_approvals = decisions
         .iter()
         .copied()
-        .filter(|review| review.state == "APPROVED")
+        .filter(|review| review.state == ReviewState::Approved)
         .collect::<Vec<_>>();
     if !prior_approvals.is_empty() {
         return wait(&format!(
@@ -107,9 +138,9 @@ fn author_step(change: &Change, decisions: &[&Review], approval_count: usize) ->
     if !change.reviews_complete {
         return wait("Esperando revisão. Não consegui ler o histórico de revisões.");
     }
-    if merge == "approvals"
+    if merge == MergeStatus::Approvals
         || change.reviews.iter().any(|review| {
-            review.actor_type == "human"
+            review.actor_type == ActorType::Human
                 && normalized_login(&review.by) != normalized_login(&change.author)
         })
     {
@@ -140,18 +171,22 @@ impl<'a> ReviewSummary<'a> {
         let mut reviews: Vec<_> = change
             .reviews
             .iter()
-            .filter(|review| review.actor_type == "human" && normalized_login(&review.by) != author)
+            .filter(|review| {
+                review.actor_type == ActorType::Human && normalized_login(&review.by) != author
+            })
             .collect();
         reviews.sort_by_cached_key(|review| Reverse(timestamp_ms(&review.at)));
 
         let last = reviews
             .iter()
             .copied()
-            .find(|review| normalized_login(&review.by) == viewer && review.state != "PENDING")
-            .filter(|review| review.state != "DISMISSED");
-        let watching = reviews
-            .iter()
-            .any(|review| review.state == "PENDING" && normalized_login(&review.by) == viewer);
+            .find(|review| {
+                normalized_login(&review.by) == viewer && review.state != ReviewState::Pending
+            })
+            .filter(|review| review.state != ReviewState::Dismissed);
+        let watching = reviews.iter().any(|review| {
+            review.state == ReviewState::Pending && normalized_login(&review.by) == viewer
+        });
 
         // Keep one decision per reviewer. A dismissal cancels earlier approvals,
         // while a comment alone does not.
@@ -160,8 +195,8 @@ impl<'a> ReviewSummary<'a> {
             .into_iter()
             .filter(|review| {
                 matches!(
-                    review.state.as_str(),
-                    "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED"
+                    review.state,
+                    ReviewState::Approved | ReviewState::ChangesRequested | ReviewState::Dismissed
                 ) && seen.insert(normalized_login(&review.by))
             })
             .collect();
@@ -169,7 +204,8 @@ impl<'a> ReviewSummary<'a> {
             .iter()
             .copied()
             .filter(|review| {
-                review.state == "APPROVED" && review.commit.as_ref() == Some(&change.head)
+                review.state == ReviewState::Approved
+                    && review.commit.as_ref() == Some(&change.head)
             })
             .collect();
         Self {
@@ -181,67 +217,107 @@ impl<'a> ReviewSummary<'a> {
     }
 }
 
-fn estimate_effort(change: &Change) -> (Option<u64>, &'static str) {
-    let size = &change.extra["size"];
-    let files = size["files"].as_u64().unwrap_or(0);
-    let churn = size["additions"]
-        .as_u64()
-        .map(|added| added + size["deletions"].as_u64().unwrap_or(0));
+#[derive(Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Effort {
+    Attention,
+    Unknown,
+    Quick,
+    Normal,
+}
+
+fn estimate_effort(change: &Change) -> (Option<u64>, Effort) {
+    let files = change.size.as_ref().map_or(0, |size| size.files);
+    let churn = change
+        .size
+        .as_ref()
+        .map(|size| size.additions + size.deletions);
     let effort = match churn {
-        _ if change.extra["ci"] == "failed" => "attention",
-        None => "unknown",
-        Some(lines) if lines >= 280 || files >= 8 => "attention",
-        Some(lines) if lines <= 90 && files <= 4 => "quick",
-        Some(_) => "normal",
+        _ if change.ci == CiStatus::Failed => Effort::Attention,
+        None => Effort::Unknown,
+        Some(lines) if lines >= 280 || files >= 8 => Effort::Attention,
+        Some(lines) if lines <= 90 && files <= 4 => Effort::Quick,
+        Some(_) => Effort::Normal,
     };
     (churn, effort)
 }
 
+#[derive(Serialize)]
 struct Placement {
-    hidden: bool,
-    taken: bool,
-    active: bool,
-    pending: bool,
     own: bool,
     yours: bool,
+    hidden: bool,
+    taken: bool,
     approved: bool,
+    active: bool,
+    pending: bool,
+    #[serde(skip)]
     open: bool,
+    #[serde(skip)]
     release: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Group {
+    Hidden,
+    Mine,
+    Returning,
+    First,
+    Owned,
+    Waiting,
+    Authored,
+    Release,
+    Reviewing,
+    Approved,
+    Outside,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Section {
+    Now,
+    Watch,
+    Archive,
+}
+
 impl Placement {
-    fn section_and_group(&self, lane: &str) -> (&'static str, &'static str) {
+    fn section_and_group(&self, lane: Lane) -> (Section, Group) {
         if self.hidden {
-            return ("archive", "hidden");
+            return (Section::Archive, Group::Hidden);
         }
         if self.yours {
-            return ("now", "mine");
+            return (Section::Now, Group::Mine);
         }
         if self.pending {
-            let group = if lane == "again" {
-                "returning"
+            let group = if lane == Lane::Again {
+                Group::Returning
             } else {
-                "first"
+                Group::First
             };
-            return ("now", group);
+            return (Section::Now, group);
         }
         if self.active || (self.open && (self.own || (self.release && !self.approved))) {
             let group = if self.taken {
-                "owned"
-            } else if lane == "author" {
-                "waiting"
+                Group::Owned
+            } else if lane == Lane::Author {
+                Group::Waiting
             } else if self.own {
-                "authored"
+                Group::Authored
             } else if self.release {
-                "release"
+                Group::Release
             } else {
-                "reviewing"
+                Group::Reviewing
             };
-            return ("watch", group);
+            return (Section::Watch, group);
         }
         (
-            "archive",
-            if self.approved { "approved" } else { "outside" },
+            Section::Archive,
+            if self.approved {
+                Group::Approved
+            } else {
+                Group::Outside
+            },
         )
     }
 }
@@ -255,24 +331,87 @@ enum Priority {
     Normal,
 }
 
-fn workspace_row(
-    row: Row<'_>,
-    snapshot: &Snapshot,
-    local: &Value,
-) -> ((Priority, Reverse<Option<i64>>), Value) {
+/// These fields are omitted when a complete history has no viewer review.
+/// Incomplete history is different: both fields must be explicitly null.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LastReview<'a> {
+    last: Option<&'a Review>,
+    seen_head: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct WorkspaceRow<'a> {
+    #[serde(flatten)]
+    change: &'a Change,
+    key: String,
+    lane: Lane,
+    reason: String,
+    step: Option<AuthorStep>,
+    #[serde(flatten)]
+    placement: Placement,
+    decision: bool,
+    section: Section,
+    group: Group,
+    requested: bool,
+    watching: bool,
+    age: Option<i64>,
+    churn: Option<u64>,
+    effort: Effort,
+    open: bool,
+    approvals: Option<Vec<&'a Review>>,
+    #[serde(flatten)]
+    last_review: Option<LastReview<'a>>,
+}
+
+impl WorkspaceRow<'_> {
+    fn priority(&self) -> Priority {
+        if self.lane == Lane::Again {
+            Priority::Returning
+        } else if self.placement.yours {
+            Priority::AuthorAction
+        } else if self.requested {
+            Priority::Requested
+        } else if self.effort == Effort::Quick {
+            Priority::Quick
+        } else {
+            Priority::Normal
+        }
+    }
+}
+
+/// Marks come from either browser storage or the local CLI profile.
+/// Ignore malformed fields individually so a bad flag cannot hide a review.
+struct LocalMark<'a> {
+    taken: bool,
+    hidden: bool,
+    approved_head: Option<&'a str>,
+}
+
+impl<'a> LocalMark<'a> {
+    fn read(value: &'a Value) -> Self {
+        Self {
+            taken: value["taken"] == true,
+            hidden: value["hidden"] == true,
+            approved_head: value["approved"]["head"].as_str(),
+        }
+    }
+}
+
+fn workspace_row<'a>(row: Row<'a>, snapshot: &Snapshot, local: &Value) -> WorkspaceRow<'a> {
     let change = row.change;
     let key = change.key();
-    let mark = &local[&key];
+    let mark = LocalMark::read(&local[&key]);
     let viewer = change.viewer_login(snapshot);
     let reviews = ReviewSummary::for_viewer(change, &viewer);
     let own = normalized_login(&change.author) == viewer;
-    let open = change.state == "OPEN";
+    let open = change.state == ChangeState::Open;
     let requested = change.requests_review_from(&viewer);
-    let taken = mark["taken"] == true;
-    let hidden = mark["hidden"] == true;
-    let release = !change.extra["release"].is_null();
+    let taken = mark.taken;
+    let hidden = mark.hidden;
+    let release = change.release.is_some();
     let local_approval =
-        release && !change.head.is_empty() && mark["approved"]["head"] == change.head;
+        release && !change.head.is_empty() && mark.approved_head == Some(change.head.as_str());
     let approved = local_approval
         || reviews
             .approvals
@@ -284,8 +423,8 @@ fn workspace_row(
         && change.draft != Some(true)
         && !own
         && (taken || reviews.last.is_some() || reviews.watching);
-    let returned = row.lane == "again" && !taken;
-    let needs_first_look = !active && (row.lane == "first" || requested);
+    let returned = row.lane == Lane::Again && !taken;
+    let needs_first_look = !active && (row.lane == Lane::First || requested);
     let pending = open
         && change.draft == Some(false)
         && !change.author.is_empty()
@@ -294,12 +433,13 @@ fn workspace_row(
         && !approved
         && (returned || needs_first_look);
 
-    let step = if own && open && change.draft == Some(false) {
-        author_step(change, &reviews.decisions, reviews.approvals.len())
-    } else {
-        Value::Null
-    };
-    let yours = step["yours"] == true;
+    let step = (own && open && change.draft == Some(false))
+        .then(|| author_step(change, &reviews.decisions, reviews.approvals.len()));
+    let yours = step.as_ref().is_some_and(|step| step.yours);
+    let reason = step
+        .as_ref()
+        .map_or(row.reason, |step| step.text.as_str())
+        .to_owned();
     let placement = Placement {
         hidden,
         taken,
@@ -316,53 +456,37 @@ fn workspace_row(
     let ready = change.ready_since();
     let age = (ready != i64::MAX).then(|| (timestamp_ms(&snapshot.as_of) - ready).max(0) / DAY_MS);
     let (churn, effort) = estimate_effort(change);
-    let priority = if row.lane == "again" {
-        Priority::Returning
-    } else if yours {
-        Priority::AuthorAction
-    } else if requested {
-        Priority::Requested
-    } else if effort == "quick" {
-        Priority::Quick
-    } else {
-        Priority::Normal
+    let last_review = match reviews.last {
+        Some(last) => Some(LastReview {
+            last: Some(last),
+            seen_head: Some(last.commit.as_ref() == Some(&change.head)),
+        }),
+        None if change.reviews_complete => None,
+        None => Some(LastReview {
+            last: None,
+            seen_head: None,
+        }),
     };
 
-    let mut value = json!(change);
-    let fields = json!({
-        "key": key,
-        "lane": row.lane,
-        "reason": step["text"].as_str().unwrap_or(row.reason),
-        "step": step,
-        "own": own,
-        "yours": yours,
-        "hidden": hidden,
-        "taken": taken,
-        "approved": approved,
-        "active": active,
-        "pending": pending,
-        "decision": local_approval,
-        "section": section,
-        "group": group,
-        "requested": requested,
-        "watching": reviews.watching,
-        "age": age,
-        "churn": churn,
-        "effort": effort,
-        "open": open,
-        "approvals": change.reviews_complete.then_some(reviews.approvals),
-    });
-    if let Value::Object(fields) = fields {
-        value.as_object_mut().unwrap().extend(fields);
+    WorkspaceRow {
+        change,
+        key,
+        lane: row.lane,
+        reason,
+        step,
+        placement,
+        decision: local_approval,
+        section,
+        group,
+        requested,
+        watching: reviews.watching,
+        age,
+        churn,
+        effort,
+        open,
+        approvals: change.reviews_complete.then_some(reviews.approvals),
+        last_review,
     }
-    if let Some(last) = reviews.last {
-        value["last"] = json!(last);
-        value["seenHead"] = json!(last.commit.as_ref() == Some(&change.head));
-    } else if !change.reviews_complete {
-        value["last"] = Value::Null;
-        value["seenHead"] = Value::Null;
-    }
-    ((priority, Reverse(age)), value)
 }
 
 pub fn rows(
@@ -375,8 +499,8 @@ pub fn rows(
         .map(|row| workspace_row(row, snapshot, local))
         .collect();
     // Keep the queue's stable provider ordering for equal priority and age.
-    ranked.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(ranked.into_iter().map(|(_, row)| row).collect())
+    ranked.sort_by_key(|row| (row.priority(), Reverse(row.age)));
+    Ok(ranked.into_iter().map(|row| json!(row)).collect())
 }
 
 pub fn next(rows: &[Value]) -> Option<&Value> {

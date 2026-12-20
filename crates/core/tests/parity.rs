@@ -50,7 +50,7 @@ fn queue_contracts() {
                     case.name
                 );
                 let (lane, reason) = &case.decisions[i];
-                assert_eq!(row.lane, lane);
+                assert_eq!(row.lane.as_str(), lane);
                 assert_eq!(row.reason, reason);
             }
         }

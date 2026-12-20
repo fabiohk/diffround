@@ -33,5 +33,23 @@ fn untrusted_metadata_is_discarded() {
     let data = normalize(&raw).unwrap();
     let p = &data.prs[0];
     assert!(!p.reviews_complete && p.reviews.is_empty() && p.linear_commits.is_empty());
-    assert!(p.extra["webUrl"].is_null());
+    assert!(p.web_url.is_none());
+}
+
+#[test]
+fn unknown_provider_states_do_not_suggest_a_review_or_merge() {
+    use diffround_core::{ChangeState, CiStatus, Lane, MergeStatus};
+
+    let mut raw = demo();
+    let change = &mut raw["prs"][0];
+    change["state"] = json!("REOPENING");
+    change["ci"] = json!("skipped");
+    change["merge"] = json!("queued");
+    let snapshot = normalize(&raw).unwrap();
+    let change = &snapshot.prs[0];
+
+    assert_eq!(change.state, ChangeState::Unknown);
+    assert_eq!(change.ci, CiStatus::Unknown);
+    assert_eq!(change.merge, MergeStatus::Unknown);
+    assert_eq!(change.classify(&snapshot.viewer).lane, Lane::Other);
 }

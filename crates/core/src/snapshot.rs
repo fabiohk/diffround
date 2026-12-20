@@ -1,8 +1,8 @@
 //! Validate snapshot identity before trusting optional provider metadata.
 //! Invalid optional evidence is discarded so it cannot trigger a review.
-use super::{Change, Review, Snapshot};
+use super::model::*;
 use chrono::DateTime;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 use std::collections::HashSet;
 
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
@@ -68,7 +68,7 @@ fn web_url(value: &Value, host: &str) -> Option<String> {
     safe.then(|| url.into())
 }
 
-fn release_metadata(release: &Value) -> Option<Value> {
+fn release_metadata(release: &Value) -> Option<Release> {
     let changes = release["changes"].as_array()?;
     if changes.len() > MAX_RELEASE_CHANGES {
         return None;
@@ -80,11 +80,11 @@ fn release_metadata(release: &Value) -> Option<Value> {
         if number == 0 || title.is_empty() {
             return None;
         }
-        included.push(json!({
-            "number": number,
-            "title": title.chars().take(250).collect::<String>(),
-            "covered": change["covered"].as_bool(),
-        }));
+        included.push(ReleaseChange {
+            number,
+            title: title.chars().take(250).collect::<String>(),
+            covered: change["covered"].as_bool(),
+        });
     }
     let outside = array(&release["outside"]);
     let complete = release["complete"] == true
@@ -97,31 +97,29 @@ fn release_metadata(release: &Value) -> Option<Value> {
         .map(|commit| text(commit).chars().take(180).collect::<String>())
         .filter(|commit| !commit.is_empty())
         .collect();
-    Some(json!({
-        "complete": complete,
-        "changes": included,
-        "outside": commits,
-    }))
+    Some(Release {
+        complete,
+        changes: included,
+        outside: commits,
+    })
+}
+
+// Accept only wire-format strings. Unknown review states invalidate the
+// history, while optional provider statuses fall back to Unknown.
+fn parse_status<T: serde::de::DeserializeOwned>(value: &Value) -> Option<T> {
+    let name = value.as_str()?;
+    T::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name)).ok()
 }
 
 fn parse_review(value: &Value) -> Option<Review> {
     let by = text(&value["by"]);
-    let actor_type = text(&value["actorType"]);
-    let state = text(&value["state"]);
-    if by.trim().is_empty()
-        || !matches!(actor_type, "human" | "bot")
-        || !matches!(
-            state,
-            "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED" | "PENDING" | "DISMISSED"
-        )
-        || !valid_timestamp(&value["at"])
-    {
+    if by.trim().is_empty() || !valid_timestamp(&value["at"]) {
         return None;
     }
     Some(Review {
         by: by.into(),
-        actor_type: actor_type.into(),
-        state: state.into(),
+        actor_type: parse_status(&value["actorType"])?,
+        state: parse_status(&value["state"])?,
         at: text(&value["at"]).into(),
         commit: value["commit"]
             .as_str()
@@ -162,63 +160,12 @@ fn linear_commits(change: &Value, head: &str) -> Vec<String> {
     }
 }
 
-fn change_size(size: &Value) -> Option<Value> {
-    let files = count(&size["files"])?;
-    let additions = count(&size["additions"])?;
-    let deletions = count(&size["deletions"])?;
-    Some(json!({
-        "files": files,
-        "additions": additions,
-        "deletions": deletions,
-    }))
-}
-
-fn known_state(value: &Value, allowed: &[&str], fallback: &str) -> String {
-    let state = text(value);
-    if allowed.contains(&state) {
-        state.to_owned()
-    } else {
-        fallback.to_owned()
-    }
-}
-
-fn metadata(change: &Value, host: &str) -> Map<String, Value> {
-    let identity = &change["identity"];
-    let mut extra = Map::new();
-    extra.insert(
-        "identity".into(),
-        json!({
-            "provider": identity["provider"],
-            "project": identity["project"],
-            "id": identity["id"],
-            "host": host,
-        }),
-    );
-    extra.insert("size".into(), json!(change_size(&change["size"])));
-    extra.insert("webUrl".into(), json!(web_url(&change["webUrl"], host)));
-    extra.insert(
-        "release".into(),
-        json!(release_metadata(&change["release"])),
-    );
-    extra.insert(
-        "approvalsRequired".into(),
-        json!(count(&change["approvalsRequired"])),
-    );
-    extra.insert("base".into(), json!(text(&change["base"])));
-    extra.insert(
-        "ci".into(),
-        known_state(&change["ci"], &["passed", "pending", "failed"], "unknown").into(),
-    );
-    extra.insert(
-        "merge".into(),
-        known_state(
-            &change["merge"],
-            &["ready", "conflict", "changes", "approvals"],
-            "unknown",
-        )
-        .into(),
-    );
-    extra
+fn change_size(size: &Value) -> Option<ChangeSize> {
+    Some(ChangeSize {
+        files: count(&size["files"])?,
+        additions: count(&size["additions"])?,
+        deletions: count(&size["deletions"])?,
+    })
 }
 
 fn parse_change(change: &Value, snapshot: &Value, default_viewer: &str) -> Option<Change> {
@@ -256,7 +203,19 @@ fn parse_change(change: &Value, snapshot: &Value, default_viewer: &str) -> Optio
         .map(str::to_owned)
         .collect();
     Some(Change {
-        extra: metadata(change, &host),
+        identity: Identity {
+            provider: provider.into(),
+            project: repo.into(),
+            id: text(&identity["id"]).into(),
+            host: host.clone(),
+        },
+        size: change_size(&change["size"]),
+        web_url: web_url(&change["webUrl"], &host),
+        release: release_metadata(&change["release"]),
+        approvals_required: count(&change["approvalsRequired"]),
+        base: text(&change["base"]).into(),
+        ci: parse_status(&change["ci"]).unwrap_or(CiStatus::Unknown),
+        merge: parse_status(&change["merge"]).unwrap_or(MergeStatus::Unknown),
         instance,
         repo: repo.into(),
         number,
@@ -270,7 +229,7 @@ fn parse_change(change: &Value, snapshot: &Value, default_viewer: &str) -> Optio
             .collect(),
         viewer: Some(viewer.into()),
         draft: change["draft"].as_bool(),
-        state: known_state(&change["state"], &["OPEN", "CLOSED", "MERGED"], "UNKNOWN"),
+        state: parse_status(&change["state"]).unwrap_or(ChangeState::Unknown),
         head: head.into(),
         linear_commits: linear_commits(change, head),
         reviewers,

@@ -43,3 +43,33 @@ fn workspace_contract_before_and_after_local_marks() {
         assert_eq!(json!(workspace::metrics(&data, &rows)), fixture["metrics"]);
     }
 }
+
+#[test]
+fn incomplete_review_history_is_distinct_from_no_reviews() {
+    let mut raw: Value = serde_json::from_str(include_str!("../../cli/demo.json")).unwrap();
+    raw["prs"].as_array_mut().unwrap().truncate(1);
+    raw["prs"][0]["capabilities"]["reviews"] = json!(true);
+    raw["prs"][0]["reviewsComplete"] = json!(true);
+
+    for reviews in [
+        json!([]),
+        Value::Null,
+        json!([{
+            "by":"alice", "actorType":"human", "state":"UNRECOGNIZED", "at":"2026-12-01T12:00:00Z"
+        }]),
+    ] {
+        raw["prs"][0]["reviews"] = reviews.clone();
+        let snapshot = diffround_core::snapshot::normalize(&raw).unwrap();
+        let rows = workspace::rows(&snapshot, &Filters::default(), &json!({})).unwrap();
+        let row = &rows[0];
+        if reviews == json!([]) {
+            assert_eq!(row["approvals"], json!([]));
+            assert!(row.get("last").is_none());
+            assert!(row.get("seenHead").is_none());
+        } else {
+            for field in ["last", "seenHead", "approvals"] {
+                assert_eq!(row.get(field), Some(&Value::Null));
+            }
+        }
+    }
+}

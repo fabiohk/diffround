@@ -58,6 +58,10 @@ follow these decisions in order.
 
 1. [Snapshot validation](crates/core/src/snapshot.rs) turns provider data into
    a `Snapshot`. Start at `normalize` to see what evidence the engine accepts.
+   The [domain model](crates/core/src/model.rs) defines the data that survives
+   validation. An unknown CI result becomes `CiStatus::Unknown`. An unknown
+   review state makes the whole review history incomplete, so the queue
+   cannot mistake missing evidence for a first review.
 2. [Review classification](crates/core/src/lib.rs) decides whether the PR needs
    a first review or another look. Read `Change::classify` before the helpers
    that compare commits and inspect review history.

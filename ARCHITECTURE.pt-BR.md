@@ -55,6 +55,10 @@ nessa fila, siga estas decisões na ordem.
 1. A [validação do snapshot](crates/core/src/snapshot.rs) transforma os dados
    do provedor em um `Snapshot`. Comece em `normalize` para ver quais dados
    o motor aceita.
+   O [modelo de domínio](crates/core/src/model.rs) define os dados depois da
+   validação. Um resultado de CI desconhecido vira `CiStatus::Unknown`.
+   Um estado de revisão desconhecido torna o histórico incompleto. Assim,
+   a fila evita confundir falta de dados com ausência de revisões.
 2. A [classificação](crates/core/src/lib.rs) decide se o PR precisa da primeira
    revisão ou de outra rodada. Leia `Change::classify` antes das funções que
    comparam commits e verificam o histórico de revisões.

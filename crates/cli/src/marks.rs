@@ -70,12 +70,7 @@ pub fn read(snapshot: &Snapshot) -> Result<Value> {
 fn read_at(folder: &Path, snapshot: &Snapshot) -> Result<Value> {
     let mut marks = json!({});
     for change in &snapshot.prs {
-        let id = change
-            .extra
-            .get("identity")
-            .and_then(|id| id["id"].as_str())
-            .ok_or_else(|| anyhow::anyhow!("Identidade inválida."))?;
-        let key = format!("{}/{}#{}", change.instance, change.repo, id);
+        let key = change.key();
         let viewer = change.viewer.as_deref().unwrap_or(&snapshot.viewer);
         let path = mark_path(folder, viewer, &key);
         for kind in ["taken", "hidden"] {

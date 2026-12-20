@@ -1,6 +1,6 @@
 //! Review decisions for normalized DiffRound snapshots.
 use chrono::DateTime;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub mod agents;
 pub mod i18n;
@@ -8,47 +8,8 @@ pub mod snapshot;
 pub mod trophies;
 pub mod workspace;
 
-#[derive(Deserialize, Serialize)]
-pub struct Snapshot {
-    #[serde(default, rename = "asOf")]
-    pub as_of: String,
-    pub viewer: String,
-    pub prs: Vec<Change>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Change {
-    #[serde(flatten)]
-    pub extra: serde_json::Map<String, serde_json::Value>,
-    pub instance: String,
-    pub repo: String,
-    pub number: u64,
-    pub title: String,
-    pub stack: String,
-    pub author: String,
-    pub author_label: String,
-    pub viewer: Option<String>,
-    pub draft: Option<bool>,
-    pub state: String,
-    pub head: String,
-    pub linear_commits: Vec<String>,
-    pub reviewers: Vec<String>,
-    pub reviews_complete: bool,
-    pub reviews: Vec<Review>,
-    pub ready_at: String,
-    pub created_at: String,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Review {
-    pub by: String,
-    pub actor_type: String,
-    pub state: String,
-    pub at: String,
-    pub commit: Option<String>,
-}
+mod model;
+pub use model::*;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -62,7 +23,7 @@ pub struct Filters {
 
 pub struct Row<'a> {
     pub change: &'a Change,
-    pub lane: &'static str,
+    pub lane: Lane,
     pub reason: &'static str,
 }
 
@@ -89,8 +50,8 @@ enum HeadComparison {
 }
 
 impl Change {
-    fn key(&self) -> String {
-        let id = self.extra["identity"]["id"].as_str().unwrap_or_default();
+    pub fn key(&self) -> String {
+        let id = &self.identity.id;
         format!("{}/{}#{id}", self.instance, self.repo)
     }
 
@@ -117,12 +78,15 @@ impl Change {
         let mut latest: Option<&Review> = None;
         for review in &self.reviews {
             let reviewer = normalized_login(&review.by);
-            if review.actor_type != "human" || reviewer.is_empty() || reviewer == author {
+            if review.actor_type != ActorType::Human || reviewer.is_empty() || reviewer == author {
                 continue;
             }
             if !matches!(
-                review.state.as_str(),
-                "APPROVED" | "COMMENTED" | "CHANGES_REQUESTED" | "DISMISSED"
+                review.state,
+                ReviewState::Approved
+                    | ReviewState::Commented
+                    | ReviewState::ChangesRequested
+                    | ReviewState::Dismissed
             ) {
                 continue;
             }
@@ -139,7 +103,7 @@ impl Change {
         // A dismissal supersedes the viewer's earlier review, but it still
         // establishes that a person has already reviewed the change.
         match latest {
-            Some(review) if review.state != "DISMISSED" => {
+            Some(review) if review.state != ReviewState::Dismissed => {
                 ReviewHistory::LastViewerDecision(review)
             }
             _ if has_human_review => ReviewHistory::NoCurrentViewerReview,
@@ -172,7 +136,7 @@ impl Change {
             lane,
             reason,
         };
-        let other = |reason| row("other", reason);
+        let other = |reason| row(Lane::Other, reason);
         let author = normalized_login(&self.author);
         let viewer = normalized_login(viewer);
 
@@ -182,7 +146,7 @@ impl Change {
         if self.draft == Some(true) {
             return other("Rascunho: ainda não foi enviado para revisão.");
         }
-        if self.state != "OPEN" {
+        if self.state != ChangeState::Open {
             return other("O PR não está aberto.");
         }
         if author == viewer {
@@ -194,7 +158,7 @@ impl Change {
 
         let last = match self.review_history(&author, &viewer) {
             ReviewHistory::NoHumanActivity => {
-                return row("first", "Ainda não houve revisão humana nesta mudança.");
+                return row(Lane::First, "Ainda não houve revisão humana nesta mudança.");
             }
             ReviewHistory::NoCurrentViewerReview => {
                 return other("Já houve revisão humana de outra pessoa.");
@@ -202,17 +166,17 @@ impl Change {
             ReviewHistory::LastViewerDecision(review) => review,
         };
         if self.requests_review_from(&viewer) {
-            return row("again", "Pediram sua revisão de novo.");
+            return row(Lane::Again, "Pediram sua revisão de novo.");
         }
         match self.compare_head(last) {
             HeadComparison::Unknown => {
                 other("Não foi possível confirmar o que mudou desde sua revisão.")
             }
             HeadComparison::NewCommits => {
-                row("again", "Há commits novos desde a sua última revisão.")
+                row(Lane::Again, "Há commits novos desde a sua última revisão.")
             }
-            HeadComparison::SameCommit if last.state == "CHANGES_REQUESTED" => {
-                row("author", "Você pediu mudanças e não há commits novos.")
+            HeadComparison::SameCommit if last.state == ReviewState::ChangesRequested => {
+                row(Lane::Author, "Você pediu mudanças e não há commits novos.")
             }
             HeadComparison::SameCommit => other("Você já revisou o commit atual."),
         }
@@ -280,7 +244,7 @@ pub fn queue<'a>(snapshot: &'a Snapshot, filters: &Filters) -> Result<Vec<Row<'a
         .iter()
         .filter(|change| filters.includes(change, &query))
         .map(|change| change.classify(change.viewer.as_deref().unwrap_or(&snapshot.viewer)))
-        .filter(|row| matches_filter(&filters.lane, row.lane))
+        .filter(|row| matches_filter(&filters.lane, row.lane.as_str()))
         .collect();
     rows.sort_by_cached_key(|row| {
         let change = row.change;
