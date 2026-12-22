@@ -96,13 +96,24 @@ do binário compilado em modo release.
 
 ## Pacotes nativos
 
-O workflow **Native packages** roda manualmente ou ao enviar uma tag
-`v*`. Ele compila as duas variantes em Linux, macOS e Windows, verifica a
-fila da demo e guarda os arquivos `.tar.gz` e os hashes SHA-256 nos artefatos
-do GitHub Actions. Em tags, o workflow também verifica os seis arquivos e
-gera atestados de proveniência. Para conferir um pacote baixado, use
-`gh attestation verify arquivo.tar.gz --repo fabiohk/diffround`. A publicação
-de uma release é separada.
+Use SemVer para o executável distribuído. Defina a versão em
+`crates/cli/Cargo.toml`, atualize `Cargo.lock` com
+`cargo check -p diffround --no-default-features` e inclua ambos no commit.
+Use patch para correções e minor para funcionalidades. Antes da 1.0,
+anuncie mudanças incompatíveis em uma versão minor.
+
+Execute **Native packages** manualmente no commit da versão. O fluxo testa
+a CLI e o dashboard embarcado após a extração em Linux e macOS (x64 e ARM64)
+e Windows (x64). Cada plataforma gera `diffround-v<versão>-<target>.tar.gz`
+e um hash SHA-256. Para compilar localmente sem dashboard, use
+`cargo build --release --locked -p diffround --no-default-features`.
+
+Após os cinco testes passarem, crie uma tag assinada com a versão da CLI
+usando `git tag -s vX.Y.Z -m "Release vX.Y.Z"` e envie com
+`git push origin vX.Y.Z`. O fluxo de tags verifica os hashes e gera atestados
+de proveniência. Confira o download com
+`gh attestation verify arquivo.tar.gz --repo fabiohk/diffround`.
+A publicação no GitHub Releases é uma etapa separada.
 
 ## Commits
 
@@ -129,7 +140,3 @@ Execute `pnpm check` e `pnpm test`. O teste nativo compara as linhas completas
 com o WASM, incluindo campos ausentes e nulos. Também verifica o foco do
 teclado e as marcações locais durante a atualização. Repita leituras apenas
 em falhas transitórias e teste o cancelamento durante a espera por Retry-After.
-
-Antes de publicar, execute **Native packages** no GitHub Actions. Ambas as
-edições devem passar no Linux, macOS e Windows. O pacote padrão também deve
-servir o dashboard com as requisições externas do navegador bloqueadas.

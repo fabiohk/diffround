@@ -96,13 +96,23 @@ release executable.
 
 ## Native packages
 
-The **Native packages** workflow runs manually or when you push a `v*` tag.
-It builds both variants on Linux, macOS, and Windows, checks the demo queue,
-and stores the `.tar.gz` files and SHA-256 checksums as GitHub Actions artifacts.
-On tags, it also verifies all six archives and generates provenance attestations.
-To verify a download, run
+Use SemVer for the distributed executable. Set the version in
+`crates/cli/Cargo.toml`, update `Cargo.lock` with `cargo check -p diffround --no-default-features`
+and commit both files. Use a patch for fixes and a minor for features.
+Before 1.0, announce breaking changes in a minor release.
+
+Run **Native packages** manually on the release commit. It tests the extracted
+CLI and embedded dashboard on Linux and macOS (x64 and ARM64) and Windows
+(x64). Each target produces `diffround-v<version>-<target>.tar.gz` and a
+SHA-256 checksum. To build locally without the dashboard, use
+`cargo build --release --locked -p diffround --no-default-features`.
+
+After all five checks pass, create a signed tag matching the CLI version
+with `git tag -s vX.Y.Z -m "Release vX.Y.Z"` and push it with
+`git push origin vX.Y.Z`. The tag workflow verifies the checksums and
+attests the archives. Verify downloads with
 `gh attestation verify archive.tar.gz --repo fabiohk/diffround`.
-Publishing a release is a separate step.
+Publishing a GitHub Release remains a separate step.
 
 ## Commits
 
@@ -130,7 +140,3 @@ Run `pnpm check` and `pnpm test`. The native test compares full rows against
 WASM, including absent and null review fields. It also checks keyboard
 focus and local marks during refresh. Keep provider retries limited to
 transient reads and test cancellation while waiting for Retry-After.
-
-Before publishing, run **Native packages** on GitHub Actions. Both editions
-must pass on Linux, macOS and Windows. The standard package must also serve
-the dashboard with external browser requests blocked.
