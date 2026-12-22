@@ -1,4 +1,7 @@
 {
+  "Confira as credenciais e permissões da conexão.": "Check the connection credentials and permissions.",
+  "Limite do provedor atingido. Tente novamente mais tarde.": "Provider rate limit reached. Try again later.",
+  "Provedor indisponível. Tente novamente mais tarde.": "Provider unavailable. Try again later.",
   "Explique o objetivo, o caminho afetado e os pontos que merecem leitura. Não faça alterações.": "Explain the goal, the affected code path, and what deserves closer attention. Make no changes.",
   "Revise os commits novos desde a última revisão. Verifique se as observações anteriores foram resolvidas.": "Review the commits added since the last review. Check whether the earlier feedback has been addressed.",
   "Revise o diff e os testes. Liste achados com impacto, arquivo e linha. Separe dúvidas de problemas confirmados.": "Review the diff and tests. Give the impact, file, and line for each finding. Separate questions from confirmed issues.",

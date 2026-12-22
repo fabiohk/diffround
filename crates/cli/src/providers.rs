@@ -9,6 +9,9 @@ use tokio::sync::Semaphore;
 mod changes;
 mod device;
 mod discovery;
+mod http;
+#[cfg(feature = "dashboard")]
+pub(crate) use http::http_status;
 mod profile;
 #[cfg(test)]
 mod sync_tests;
@@ -189,7 +192,7 @@ impl<'a> Provider<'a> {
             credentials(id)?
         };
         let client = Client::builder()
-            .timeout(Duration::from_secs(15))
+            .timeout(http::READ_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
             .user_agent("DiffRound")
             .build()?;
@@ -211,52 +214,6 @@ impl<'a> Provider<'a> {
             "gitlab" => "gitlab.com",
             _ => "bitbucket.org",
         }
-    }
-
-    async fn get(&self, path: &str) -> Result<Value> {
-        let _permit = REQUESTS.acquire().await?;
-        #[cfg(test)]
-        if let Some(map) = &self.fixtures {
-            return map.get(path).cloned().context("unexpected route");
-        }
-        #[cfg(test)]
-        if let Some(requests) = &self.pending {
-            let (reply, response) = tokio::sync::oneshot::channel();
-            requests
-                .send((path.to_owned(), reply))
-                .expect("test server closed");
-            return Ok(response.await?);
-        }
-        let base = match self.id {
-            "github" => "https://api.github.com",
-            "gitlab" => "https://gitlab.com/api/v4",
-            _ => "https://api.bitbucket.org/2.0",
-        };
-        let mut request = self.client.get(format!("{base}{path}"));
-        if !self.token.is_empty() {
-            request = if self.id == "bitbucket" && !self.email.is_empty() {
-                request.basic_auth(&self.email, Some(&self.token))
-            } else {
-                request.bearer_auth(&self.token)
-            }
-        }
-        let mut response = request
-            .send()
-            .await
-            .map_err(|_| anyhow::anyhow!("Falha de rede em {}.", self.id))?;
-        ensure!(
-            response.status().is_success(),
-            "{}: HTTP {}",
-            self.id,
-            response.status()
-        );
-        let mut bytes = vec![];
-        while let Some(chunk) = response.chunk().await? {
-            ensure!(bytes.len() + chunk.len() <= MAX_RESPONSE_BYTES);
-            bytes.extend_from_slice(&chunk);
-        }
-        // Large commit histories can take longer to decode than a Tokio time slice.
-        Ok(tokio::task::spawn_blocking(move || serde_json::from_slice(&bytes)).await??)
     }
 
     async fn viewer(&self) -> Result<String> {

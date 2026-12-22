@@ -28,7 +28,7 @@ struct Session {
     prompts: Value,
     revision: u64,
     refresh: Option<refresh::Refresh>,
-    sync_failed: bool,
+    sync_error: Option<Value>,
     partial: bool,
 }
 
@@ -47,7 +47,7 @@ impl Session {
             imported: false,
             revision: 0,
             refresh: None,
-            sync_failed: false,
+            sync_error: None,
             partial: false,
         }
     }
@@ -59,7 +59,7 @@ impl Session {
         self.local = json!({});
         self.history = Value::Null;
         self.partial = false;
-        self.sync_failed = false;
+        self.sync_error = None;
     }
 
     fn items(&self) -> Result<Vec<Value>> {
@@ -133,7 +133,8 @@ impl Session {
         };
         Ok(json!({
             "refreshing": self.refresh.is_some(),
-            "syncFailed": self.sync_failed,
+            "syncFailed": self.sync_error.is_some(),
+            "syncError": self.sync_error,
             "partial": self.partial,
             "revision": self.revision,
             "rows": rows,
@@ -373,6 +374,26 @@ async fn read_body(request: Request, endpoint: &str) -> Result<Value, StatusCode
     serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)
 }
 
+// Only expose known messages. Provider errors can contain request details.
+fn public_error(status: Option<u16>) -> Value {
+    let (code, message) = match status {
+        Some(401 | 403) => (
+            "access_denied",
+            "Confira as credenciais e permissões da conexão.",
+        ),
+        Some(429) => (
+            "rate_limited",
+            "Limite do provedor atingido. Tente novamente mais tarde.",
+        ),
+        Some(500..=599) => (
+            "provider_unavailable",
+            "Provedor indisponível. Tente novamente mais tarde.",
+        ),
+        _ => ("action_failed", "Não foi possível concluir a ação."),
+    };
+    json!({"code":code, "error":tr(message)})
+}
+
 async fn route(State(app): State<App>, req: Request) -> Response {
     let headers = req.headers();
     let get = req.method() == Method::GET;
@@ -401,9 +422,9 @@ async fn route(State(app): State<App>, req: Request) -> Response {
     };
     match app.dispatch(endpoint.to_owned(), body).await {
         Ok(result) => Json(result).into_response(),
-        _ => (
+        Err(error) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error":tr("Não foi possível concluir a ação.")})),
+            Json(public_error(providers::http_status(&error))),
         )
             .into_response(),
     }

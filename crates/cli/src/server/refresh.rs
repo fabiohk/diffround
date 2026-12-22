@@ -39,7 +39,7 @@ impl App {
         }
 
         session.revision += 1;
-        session.sync_failed = false;
+        session.sync_error = None;
         let id = session.revision;
         let (done, waiter) = watch::channel(());
         let job = tokio::spawn(load(session.args.clone()));
@@ -88,7 +88,9 @@ impl Session {
                 self.replace_source(data, false);
                 self.partial = partial;
             }
-            Err(_) => self.sync_failed = true,
+            Err(error) => {
+                self.sync_error = Some(super::public_error(providers::http_status(&error)))
+            }
         }
     }
 }
@@ -171,6 +173,23 @@ mod tests {
         assert_eq!(after["mode"], "Snapshot local");
         assert_eq!(after["revision"], imported["revision"]);
         assert_eq!(after["rows"], imported["rows"]);
+    }
+
+    #[tokio::test]
+    async fn refresh_failure_keeps_private_error_details_out_of_the_response() {
+        let app = demo();
+        let mut done = app
+            .start_refresh(|_| async { anyhow::bail!("fake-sensitive-token") })
+            .unwrap();
+        assert!(done.changed().await.is_err());
+        let result = request(&app, "rows", Value::Null).await;
+        assert_eq!(result["syncFailed"], true);
+        assert_eq!(result["syncError"]["code"], "action_failed");
+        assert!(!result.to_string().contains("fake-sensitive-token"));
+        assert_eq!(
+            super::super::public_error(Some(401))["code"],
+            "access_denied"
+        );
     }
 
     #[tokio::test]
