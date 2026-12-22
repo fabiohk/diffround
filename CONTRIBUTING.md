@@ -119,24 +119,18 @@ Explain the reason in the body when it is not obvious.
 Run `pnpm run site` to build the static demo with sample data.
 See the [publishing guide](docs/publicar-demo.md).
 
-## Next improvements
+## Changing the queue contract
 
-Work in order, one change per pull request. Run `pnpm check` and `pnpm test`
-after each step. Keep the public JSON and MCP formats compatible.
+After changing a serialized row in Rust, run
+`UPDATE_TYPES=1 cargo test -p diffround-core dashboard_types` and review
+`apps/dashboard/generated/queue.ts`. Commit it with the model. CI checks
+the generated file without rewriting it. Keep JSON and MCP compatible.
 
-1. Generate dashboard response types from Rust serialization models. Compare
-   native and WASM fixtures in `apps/dashboard/parity.ts`, including missing
-   and null fields. Fail CI if generated types drift.
-2. Add stable error codes to those responses. Map codes to both locales and
-   test that authentication failures expose no credentials in logs or UI.
-3. Separate provider adapters under `crates/cli/src/providers`. Use the error
-   codes to retry transient reads only. Respect Retry-After and deadlines.
-   Test cancellation during backoff, partial failure and stable ordering.
-4. Use typed review states in metrics, trophies and CLI output. Compare both
-   languages against the same fixtures and verify identical totals and IDs.
-5. Extract synchronization from App.svelte. In `scripts/check-native.ts`,
-   verify keyboard focus, status announcements and marks survive delayed,
-   cancelled and out-of-order responses.
-6. Run release smoke tests on Linux, macOS and Windows. Build with and without
-   the dashboard, check CLI output and load the packaged dashboard offline.
-   Require all three platforms to pass before publishing.
+Run `pnpm check` and `pnpm test`. The native test compares full rows against
+WASM, including absent and null review fields. It also checks keyboard
+focus and local marks during refresh. Keep provider retries limited to
+transient reads and test cancellation while waiting for Retry-After.
+
+Before publishing, run **Native packages** on GitHub Actions. Both editions
+must pass on Linux, macOS and Windows. The standard package must also serve
+the dashboard with external browser requests blocked.

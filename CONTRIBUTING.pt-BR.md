@@ -118,25 +118,18 @@ Mensagens curtas em inglês, no imperativo, no formato
 A demo estática com dados fictícios sai de `pnpm run site`. Veja
 [docs/publicar-demo.pt-BR.md](docs/publicar-demo.pt-BR.md).
 
-## Próximas melhorias
+## Alterações no contrato da fila
 
-Siga a ordem abaixo, com um pull request por etapa. Execute `pnpm check` e
-`pnpm test` a cada etapa. Preserve a compatibilidade dos formatos JSON e MCP.
+Ao alterar uma linha serializada em Rust, execute
+`UPDATE_TYPES=1 cargo test -p diffround-core dashboard_types` e revise
+`apps/dashboard/generated/queue.ts`. Inclua o arquivo no commit do modelo.
+A CI confere os tipos sem reescrever o arquivo. Preserve os formatos JSON e MCP.
 
-1. Gere os tipos de resposta do dashboard a partir dos modelos de serialização
-   em Rust. Compare respostas nativas e WASM em `apps/dashboard/parity.ts`,
-   incluindo campos ausentes e nulos. Faça a CI detectar tipos desatualizados.
-2. Adicione códigos de erro estáveis às respostas. Traduza as mensagens nos
-   dois idiomas e teste se falhas de autenticação expõem credenciais na
-   interface ou nos logs.
-3. Separe os adaptadores em `crates/cli/src/providers`. Use os códigos para
-   repetir leituras apenas em falhas transitórias. Respeite Retry-After e os
-   prazos. Teste cancelamento durante a espera, falha parcial e ordenação.
-4. Use estados de revisão tipados nas métricas, nos troféus e na CLI.
-   Confira se os mesmos dados geram totais e IDs iguais nos dois idiomas.
-5. Extraia a sincronização de App.svelte. Em `scripts/check-native.ts`,
-   verifique foco do teclado, anúncios de estado e marcações em respostas
-   atrasadas, canceladas e fora de ordem.
-6. Teste os pacotes de lançamento no Linux, macOS e Windows. Compile com e
-   sem dashboard, confira a saída da CLI e abra o dashboard empacotado sem
-   rede. Exija sucesso nas três plataformas antes da publicação.
+Execute `pnpm check` e `pnpm test`. O teste nativo compara as linhas completas
+com o WASM, incluindo campos ausentes e nulos. Também verifica o foco do
+teclado e as marcações locais durante a atualização. Repita leituras apenas
+em falhas transitórias e teste o cancelamento durante a espera por Retry-After.
+
+Antes de publicar, execute **Native packages** no GitHub Actions. Ambas as
+edições devem passar no Linux, macOS e Windows. O pacote padrão também deve
+servir o dashboard com as requisições externas do navegador bloqueadas.

@@ -25,7 +25,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
-        if: matrix.edition == 'standard'
         with:
           node-version: 24
       - uses: pnpm/action-setup@v4
@@ -45,7 +44,7 @@ jobs:
       - name: Compile CLI without dashboard assets
         if: matrix.edition == 'cli-only'
         run: cargo build --locked --release -p diffround --no-default-features
-      - name: Smoke test and archive the executable
+      - name: Archive the executable
         id: archive
         run: |
           target=$(rustc -vV | awk '/^host:/ {print $2}')
@@ -54,9 +53,6 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then exe=diffround.exe; fi
           mkdir "$name"
           cp "target/release/$exe" LICENSE "$name/"
-          "$name/$exe" --help
-          "$name/$exe" inbox now --demo > inbox.txt
-          grep -F 'atlas/api#83' inbox.txt
           tar -czf "$name.tar.gz" "$name"
           python3 - "$name.tar.gz" <<'PY'
           from hashlib import sha256
@@ -67,6 +63,22 @@ jobs:
           Path(f"{package}.sha256").write_bytes(f"{digest} *{package}\n".encode())
           PY
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Check the extracted package without external browser access
+        run: |
+          name="${{ steps.archive.outputs.name }}"
+          mkdir extracted
+          tar -xzf "$name.tar.gz" -C extracted
+          exe=diffround
+          case "$RUNNER_OS" in
+            Linux) export CHROMIUM="$(command -v google-chrome)" ;;
+            macOS) export CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ;;
+            Windows)
+              exe=diffround.exe
+              export CHROMIUM='C:/Program Files/Google/Chrome/Application/chrome.exe'
+              ;;
+          esac
+          export DIFFROUND_BIN="extracted/$name/$exe"
+          node scripts/check-package.ts "${{ matrix.edition }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.archive.outputs.name }}
