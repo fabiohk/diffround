@@ -1,4 +1,5 @@
 {
+  "Não foi possível atualizar {}.": "Could not refresh {}.",
   "Informe um arquivo de snapshot.": "Provide a snapshot file.",
   "Snapshot maior que 5 MiB.": "Snapshot exceeds 5 MiB.",
   "Escolha --input ou conectores diretos, nunca os dois.": "Choose either --input or direct connectors.",

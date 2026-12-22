@@ -38,25 +38,25 @@
     launch = undefined;
     failed = false;
     status = '';
-    if (!native) {
-      try {
-        launch = engine<Launch>({ op: 'launch', row, ...body, prompts });
-      } catch {
-        failed = true;
-      }
-      return;
-    }
+    // Svelte state is proxied. Capture plain values before crossing the worker boundary.
+    const offlineInput = native ? undefined : $state.snapshot({ row, prompts });
+    const preview = native
+      ? () => request<Launch>('launch', body)
+      : () => engine<Launch>({ op: 'launch', ...offlineInput, ...body });
 
     // A folder edit can invalidate both the timer and an in-flight preview.
     let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const result = await request<Launch>('launch', body);
-        if (active) launch = result;
-      } catch {
-        if (active) failed = true;
-      }
-    }, 150);
+    const timer = setTimeout(
+      async () => {
+        try {
+          const result = await preview();
+          if (active) launch = result;
+        } catch {
+          if (active) failed = true;
+        }
+      },
+      native ? 150 : 0,
+    );
     return () => {
       active = false;
       clearTimeout(timer);

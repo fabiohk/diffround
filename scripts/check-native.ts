@@ -45,8 +45,74 @@ try {
     'now',
   );
   assert.equal((await post('refresh', {})).status, 200);
+  await checkBackgroundRefresh(initial);
   process.env.DIFFROUND_DASHBOARD_URL = url;
   await import('../apps/dashboard/parity.ts');
 } finally {
   await service.close();
+}
+
+// Hold a refresh open while the user reviews a PR. Release it only after
+// the mark succeeds, so the test never depends on provider or machine speed.
+async function checkBackgroundRefresh(initial: import('../apps/dashboard/src/dashboard').Payload) {
+  const page = await service.browser.newPage({ locale: 'en-US' });
+  const cached = { ...initial, mode: 'Conectores · Só leitura', revision: 1 };
+  const marked = { ...cached, rows: cached.rows.slice(1), revision: 4 };
+  let startupFinished = false;
+  let polled = false;
+  await page.route('**/api/rows', (route) => {
+    if (!startupFinished) return route.fulfill({ json: { ...cached, refreshing: true } });
+    const json = polled ? marked : { ...cached, revision: 2 };
+    polled = true;
+    return route.fulfill({ json });
+  });
+  let finishRefresh!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  await page.route('**/api/refresh', async (route) => {
+    await pending;
+    await route.fulfill({ json: { ...cached, revision: 3 } });
+  });
+  await page.route('**/api/mark', (route) => route.fulfill({ json: marked }));
+  const status = page.locator('.sync-status');
+  const first = page.locator('#feed [data-key]').first();
+  await page.goto(service.url);
+  await status.getByText('Refreshing the queue…').waitFor();
+  startupFinished = true;
+  await page.locator('#refresh').waitFor();
+  assert.ok(polled);
+  const refresh = page.waitForRequest('**/api/refresh');
+  await page.click('#refresh');
+  await refresh;
+  const key = await first.getAttribute('data-key');
+  await page.click('#inspector [data-action=take]');
+  await page.locator(`#feed [data-key="${key}"]`).waitFor({ state: 'detached' });
+  finishRefresh();
+  await page.locator('#refresh').waitFor();
+  assert.notEqual(await first.getAttribute('data-key'), key);
+
+  // Cancel must notify the server and preserve the latest visible queue.
+  await page.route('**/api/refresh', () => {});
+  await page.route('**/api/cancel-refresh', (route) =>
+    route.fulfill({ json: { ...marked, revision: 6 } }),
+  );
+  const cancelled = page.waitForResponse('**/api/cancel-refresh');
+  await page.click('#refresh');
+  await page.click('#cancel-refresh');
+  await cancelled;
+  await page.locator('#refresh').waitFor();
+  assert.notEqual(await first.getAttribute('data-key'), key);
+  for (const [revision, state, notice] of [
+    [7, { partial: true }, 'Some sources did not respond.'],
+    [8, { syncFailed: true }, 'Could not refresh the queue.'],
+  ] as const) {
+    await page.route('**/api/refresh', (route) =>
+      route.fulfill({ json: { ...marked, revision, ...state } }),
+    );
+    await page.click('#refresh');
+    await status.getByText(notice).waitFor();
+    assert.notEqual(await first.getAttribute('data-key'), key);
+  }
+  await page.close();
 }

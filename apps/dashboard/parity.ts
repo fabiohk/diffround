@@ -37,6 +37,10 @@ try {
   const url = native ?? 'https://demo.invalid/';
   const context = await browser.newContext({ locale: 'en-US' });
   if (!native) {
+    // The static site must run with only the worker allowed to use WebAssembly.
+    await context.addInitScript(() => {
+      Object.defineProperty(window, 'WebAssembly', { value: undefined });
+    });
     await buildSite(dir);
     const headers = readFileSync(new URL('_headers', dir), 'utf8');
     const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1];
@@ -65,6 +69,7 @@ try {
       if (ready) assert.equal((await ready).status(), 200);
       const rows = page.locator('#feed [data-key]');
       await rows.first().waitFor();
+      assert.equal(page.workers().length, native ? 0 : 1);
       const selector = page.locator('#language');
       if (width === 1280 && !english) {
         await selector.selectOption(lang);
@@ -107,6 +112,33 @@ try {
       count++;
       await page.close();
     }
+  }
+  if (!native) {
+    const page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(url);
+    const rows = page.locator('#feed [data-key]');
+    await rows.first().waitFor();
+    const initial = await rows.allTextContents();
+    const [engine] = page.workers();
+    await page.setInputFiles('#snapshot', {
+      name: 'invalid.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{}'),
+    });
+    await page.getByRole('alert').first().waitFor();
+    assert.deepEqual(await rows.allTextContents(), initial);
+    count++;
+
+    // The same worker must accept the next request after a validation failure.
+    const first = await rows.first().getAttribute('data-key');
+    await page.locator('[data-action="take"]:visible').first().click();
+    await page.locator(`#feed [data-key="${first}"]`).waitFor({ state: 'detached' });
+    await page.click('[data-view=watch]');
+    await page.locator(`#feed [data-key="${first}"]`).waitFor();
+    assert.equal(page.workers()[0], engine);
+    count++;
+    await page.close();
   }
   // Identical titles are user content when imported, even if they match demo titles.
   {

@@ -55,6 +55,10 @@ export const modes = {
 } as const;
 
 export interface Payload {
+  revision?: number;
+  refreshing?: boolean;
+  partial?: boolean;
+  syncFailed?: boolean;
   rows: Row[];
   mode: (typeof modes)[keyof typeof modes];
   prompts?: Prompts;
@@ -63,12 +67,17 @@ export interface Payload {
 
 export const native = !!document.querySelector('meta[name="diffround-local"]');
 
-export async function request<T = Payload>(path: string, body?: unknown): Promise<T> {
+export async function request<T = Payload>(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch('/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'X-DiffRound-Request': '1', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     cache: 'no-store',
+    signal,
   });
   if (!response.ok) throw new Error('Não foi possível atualizar a fila.');
   return response.json();

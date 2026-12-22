@@ -15,7 +15,7 @@ enum Role {
 }
 
 impl Provider<'_> {
-    pub(super) fn discover(&self) -> Result<Vec<Value>> {
+    pub(super) async fn discover(&self) -> Result<Vec<Value>> {
         let mut counts: HashMap<String, Counts> = HashMap::new();
         let mut tally = |repo: &str, role: Role| {
             if let Ok(key) = project(self.id, repo) {
@@ -27,9 +27,9 @@ impl Provider<'_> {
             }
         };
         match self.id {
-            "github" => self.discover_github(&mut tally)?,
-            "gitlab" => self.discover_gitlab(&mut tally)?,
-            _ => self.discover_bitbucket(&mut tally)?,
+            "github" => self.discover_github(&mut tally).await?,
+            "gitlab" => self.discover_gitlab(&mut tally).await?,
+            _ => self.discover_bitbucket(&mut tally).await?,
         }
 
         let mut ranked: Vec<_> = counts.into_iter().collect();
@@ -48,14 +48,16 @@ impl Provider<'_> {
             .collect())
     }
 
-    fn discover_github(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
+    async fn discover_github(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
         for (role, query) in [
             (Role::Author, "author"),
             (Role::Reviewer, "review-requested"),
         ] {
-            let data = self.get(&format!(
-                "/search/issues?q=is:pr+is:open+archived:false+{query}:@me&per_page=100"
-            ))?;
+            let data = self
+                .get(&format!(
+                    "/search/issues?q=is:pr+is:open+archived:false+{query}:@me&per_page=100"
+                ))
+                .await?;
             for item in items(&data["items"]) {
                 if let Some(repo) =
                     text(&item["repository_url"]).strip_prefix("https://api.github.com/repos/")
@@ -67,8 +69,8 @@ impl Provider<'_> {
         Ok(())
     }
 
-    fn discover_gitlab(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
-        let me = self.viewer()?;
+    async fn discover_gitlab(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
+        let me = self.viewer().await?;
         ensure!(
             me.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
@@ -77,9 +79,11 @@ impl Provider<'_> {
             (Role::Author, "scope=created_by_me".to_owned()),
             (Role::Reviewer, format!("scope=all&reviewer_username={me}")),
         ] {
-            let data = self.get(&format!(
-                "/merge_requests?state=opened&per_page=100&{query}"
-            ))?;
+            let data = self
+                .get(&format!(
+                    "/merge_requests?state=opened&per_page=100&{query}"
+                ))
+                .await?;
             for row in items(&data) {
                 if let Some((repo, _)) = text(&row["web_url"])
                     .strip_prefix("https://gitlab.com/")
@@ -92,9 +96,10 @@ impl Provider<'_> {
         Ok(())
     }
 
-    fn discover_bitbucket(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
-        let me: String = url::form_urlencoded::byte_serialize(self.viewer()?.as_bytes()).collect();
-        let data = self.get("/user/workspaces?pagelen=100")?;
+    async fn discover_bitbucket(&self, tally: &mut impl FnMut(&str, Role)) -> Result<()> {
+        let me: String =
+            url::form_urlencoded::byte_serialize(self.viewer().await?.as_bytes()).collect();
+        let data = self.get("/user/workspaces?pagelen=100").await?;
         for row in items(&data["values"]).iter().take(10) {
             let slug = text(&row["workspace"]["slug"]);
             if slug.is_empty()
@@ -104,9 +109,11 @@ impl Provider<'_> {
             {
                 continue;
             }
-            let pulls = self.get(&format!(
-                "/workspaces/{slug}/pullrequests/{me}?state=OPEN&pagelen=50"
-            ))?;
+            let pulls = self
+                .get(&format!(
+                    "/workspaces/{slug}/pullrequests/{me}?state=OPEN&pagelen=50"
+                ))
+                .await?;
             for pull in items(&pulls["values"]) {
                 tally(
                     text(&pull["destination"]["repository"]["full_name"]),

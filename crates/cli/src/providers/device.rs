@@ -1,6 +1,6 @@
 //! One short-lived device grant per dashboard process. Only the user code is public.
 use super::*;
-use std::{sync::Mutex, time::Instant};
+use std::{io::Read, sync::Mutex, time::Instant};
 static ACTIVE: Mutex<Option<Grant>> = Mutex::new(None);
 const PAGE: &str = "https://github.com/login/device";
 struct Grant {
@@ -20,9 +20,11 @@ pub(super) fn client_id() -> Option<String> {
 }
 
 fn post(path: &str, fields: &[(&str, &str)]) -> Result<Value> {
-    let github = Provider::new("github", true)?;
-    let response = github
-        .client
+    let response = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("DiffRound")
+        .build()?
         .post(format!("https://github.com/login/{path}"))
         .header("Accept", "application/json")
         .form(fields)

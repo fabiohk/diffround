@@ -8,7 +8,7 @@ export function siteFiles(html: string) {
   if (!script) throw new Error('Compile o painel antes de gerar o site.');
   if (/<meta name="diffround-local"/.test(html)) throw new Error('O site público só leva a demo.');
   const hash = createHash('sha256').update(script.replace(/\r\n?/g, '\n')).digest('base64');
-  const csp = `default-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-${hash}'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+  const csp = `default-src 'none'; script-src 'wasm-unsafe-eval' 'sha256-${hash}'; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
   // Cloudflare Pages and Netlify both read this _headers format.
   const headers = [
     '/*',

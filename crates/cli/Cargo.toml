@@ -6,7 +6,7 @@ publish = false
 
 [features]
 default = ["dashboard"]
-dashboard = ["dep:axum","dep:tokio","dep:webbrowser"]
+dashboard = ["dep:axum","dep:webbrowser"]
 
 [dependencies]
 diffround-core = { path = "../core" }
@@ -14,7 +14,8 @@ anyhow = "1"
 serde_json = {version="1", features=["preserve_order"]}
 clap = { version = "4", features = ["derive"] }
 axum = {version = "0.8", optional = true}
-tokio = {version = "1", features = ["rt-multi-thread","net"], optional = true}
+tokio = {version = "1", features = ["rt-multi-thread","net","time","sync","macros","signal"]}
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 webbrowser = {version = "1", optional = true}
 reqwest = { version = "0.12", features = ["blocking", "json"] }
 chrono = "0.4"

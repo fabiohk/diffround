@@ -1,17 +1,29 @@
 //! Read-only provider adapters. Provider responses never supply request origins.
 use crate::Args;
 use anyhow::{Context, Result, bail, ensure};
-use reqwest::blocking::Client;
+use futures_util::{StreamExt, TryStreamExt, stream};
+use reqwest::Client;
 use serde_json::{Value, json};
-use std::{collections::HashMap, env, io::Read, process::Command, time::Duration};
+use std::{collections::HashMap, env, process::Command, time::Duration};
+use tokio::sync::Semaphore;
 mod changes;
 mod device;
 mod discovery;
 mod profile;
+#[cfg(test)]
+mod sync_tests;
 
 use diffround_core::i18n::tr;
 pub use profile::directory;
 use profile::{load, save, setting, validate_credential};
+
+// Requests share a budget even if a background sync overlaps another caller.
+// Hold the permit through body consumption to bound memory and provider load.
+const REQUEST_LIMIT: usize = 6;
+const REPOS_PER_PROVIDER: usize = 2;
+const HISTORIES_PER_REPO: usize = 3;
+static REQUESTS: Semaphore = Semaphore::const_new(REQUEST_LIMIT);
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 const IDS: [&str; 3] = ["github", "gitlab", "bitbucket"];
 fn text(v: &Value) -> &str {
@@ -160,6 +172,8 @@ fn saved_or_cli_credentials(id: &str) -> Result<(String, String)> {
 struct Provider<'a> {
     #[cfg(test)]
     fixtures: Option<HashMap<String, Value>>,
+    #[cfg(test)]
+    pending: Option<sync_tests::RequestChannel>,
     id: &'a str,
     client: Client,
     token: String,
@@ -182,6 +196,8 @@ impl<'a> Provider<'a> {
         Ok(Self {
             #[cfg(test)]
             fixtures: None,
+            #[cfg(test)]
+            pending: None,
             id,
             client,
             token,
@@ -197,10 +213,19 @@ impl<'a> Provider<'a> {
         }
     }
 
-    fn get(&self, path: &str) -> Result<Value> {
+    async fn get(&self, path: &str) -> Result<Value> {
+        let _permit = REQUESTS.acquire().await?;
         #[cfg(test)]
         if let Some(map) = &self.fixtures {
             return map.get(path).cloned().context("unexpected route");
+        }
+        #[cfg(test)]
+        if let Some(requests) = &self.pending {
+            let (reply, response) = tokio::sync::oneshot::channel();
+            requests
+                .send((path.to_owned(), reply))
+                .expect("test server closed");
+            return Ok(response.await?);
         }
         let base = match self.id {
             "github" => "https://api.github.com",
@@ -215,8 +240,9 @@ impl<'a> Provider<'a> {
                 request.bearer_auth(&self.token)
             }
         }
-        let response = request
+        let mut response = request
             .send()
+            .await
             .map_err(|_| anyhow::anyhow!("Falha de rede em {}.", self.id))?;
         ensure!(
             response.status().is_success(),
@@ -225,15 +251,16 @@ impl<'a> Provider<'a> {
             response.status()
         );
         let mut bytes = vec![];
-        response
-            .take(16 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 16 * 1024 * 1024);
-        Ok(serde_json::from_slice(&bytes)?)
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(bytes.len() + chunk.len() <= MAX_RESPONSE_BYTES);
+            bytes.extend_from_slice(&chunk);
+        }
+        // Large commit histories can take longer to decode than a Tokio time slice.
+        Ok(tokio::task::spawn_blocking(move || serde_json::from_slice(&bytes)).await??)
     }
 
-    fn viewer(&self) -> Result<String> {
-        let me = self.get("/user")?;
+    async fn viewer(&self) -> Result<String> {
+        let me = self.get("/user").await?;
         let v = text(
             &me[match self.id {
                 "github" => "login",
@@ -245,10 +272,10 @@ impl<'a> Provider<'a> {
         Ok(v.to_owned())
     }
 
-    fn review_identity(&self, supplied: Option<&str>) -> Result<String> {
+    async fn review_identity(&self, supplied: Option<&str>) -> Result<String> {
         let viewer = match supplied {
             Some(s) => s.trim().to_string(),
-            None => self.viewer()?,
+            None => self.viewer().await?,
         };
         let viewer = match self.id {
             "bitbucket" => uuid(&viewer).context("Informe o UUID do Bitbucket.")?,
@@ -298,25 +325,122 @@ fn selected_projects(args: &Args) -> Result<[Vec<String>; 3]> {
     Ok(refs)
 }
 
-/// Collect one snapshot while retaining the viewer identity for each provider.
+// Keep one-shot CLI commands and the stdio MCP protocol synchronous at the
+// boundary. All provider calls inside a single operation share the runtime.
+fn block_on<T>(operation: impl Future<Output = Result<T>>) -> Result<T> {
+    // Dashboard settings already execute on a blocking worker of the server runtime.
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        return handle.block_on(operation);
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(operation)
+}
+
 pub fn read(args: &Args) -> Result<Value> {
-    let refs = selected_projects(args)?;
+    block_on(read_async(args))
+}
+
+struct ProviderSnapshot {
+    instance: String,
+    viewer: String,
+    changes: Vec<Value>,
+    warnings: Vec<String>,
+}
+
+async fn fetch_provider(
+    id: &'static str,
+    projects: Vec<String>,
+    args: &Args,
+) -> Result<ProviderSnapshot> {
+    // Profile reads and the optional gh/glab subprocess must not run on a
+    // Tokio worker. Network requests after client setup are cancellable.
+    let public = args.public;
+    let provider = tokio::task::spawn_blocking(move || Provider::new(id, public)).await??;
+    let viewer = provider.review_identity(args.viewer.as_deref()).await?;
+    let mut changes = Vec::new();
+    let mut warnings = Vec::new();
+    let results = stream::iter(projects)
+        .map(|repo| fetch_repository(&provider, repo, &viewer, args.limit))
+        .buffered(REPOS_PER_PROVIDER)
+        .try_collect::<Vec<_>>()
+        .await?;
+    for (repo_changes, repo_warnings) in results {
+        changes.extend(repo_changes);
+        warnings.extend(repo_warnings);
+    }
+    Ok(ProviderSnapshot {
+        instance: format!("{id}@{}", provider.host()),
+        viewer,
+        changes,
+        warnings,
+    })
+}
+
+async fn fetch_repository(
+    provider: &Provider<'_>,
+    repo: String,
+    viewer: &str,
+    limit: usize,
+) -> Result<(Vec<Value>, Vec<String>)> {
+    let mut warnings = Vec::new();
+    let changes = provider
+        .changes(&repo, viewer, limit, &mut warnings)
+        .await?;
+    Ok((changes, warnings))
+}
+
+/// Fetch sources concurrently. Ordered buffers preserve configured provider,
+/// repository and PR order regardless of which network requests finish first.
+pub async fn read_async(args: &Args) -> Result<Value> {
     ensure!((1..=50).contains(&args.limit), "Limite inválido.");
+    let options = args.clone();
+    let refs = tokio::task::spawn_blocking(move || selected_projects(&options)).await??;
+    // Invalid arguments are caller errors, not partial network failures.
+    let sources = IDS
+        .into_iter()
+        .zip(refs)
+        .filter(|(_, projects)| !projects.is_empty())
+        .map(|(id, projects)| Ok((id, repos(id, &projects)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let jobs = sources
+        .into_iter()
+        .map(|(id, projects)| async move { (id, fetch_provider(id, projects, args).await) })
+        .collect::<Vec<_>>();
+    let results = stream::iter(jobs)
+        .buffered(IDS.len())
+        .collect::<Vec<_>>()
+        .await;
+    combine(results, args.public)
+}
+
+fn combine(results: Vec<(&str, Result<ProviderSnapshot>)>, public: bool) -> Result<Value> {
     let mut prs = vec![];
     let mut viewers = json!({});
     let mut warnings = vec![];
     let mut first_viewer = None;
-    for (id, projects) in IDS.into_iter().zip(refs) {
-        if projects.is_empty() {
-            continue;
+    let mut first_error = None;
+    let mut failed_providers = Vec::new();
+    for (id, result) in results {
+        match result {
+            Ok(source) => {
+                first_viewer.get_or_insert_with(|| source.viewer.clone());
+                viewers[source.instance] = json!(source.viewer);
+                prs.extend(source.changes);
+                warnings.extend(source.warnings);
+            }
+            Err(error) => {
+                first_error.get_or_insert(error);
+                failed_providers.push(id);
+                warnings.push(format!("Não foi possível atualizar {id}."));
+            }
         }
-        let provider = Provider::new(id, args.public)?;
-        let viewer = provider.review_identity(args.viewer.as_deref())?;
-        first_viewer.get_or_insert_with(|| viewer.clone());
-        viewers[format!("{id}@{}", provider.host())] = json!(viewer);
-        for repo in repos(id, &projects)? {
-            prs.extend(provider.changes(&repo, &viewer, args.limit, &mut warnings)?);
-        }
+    }
+    if first_viewer.is_none()
+        && let Some(error) = first_error
+    {
+        return Err(error);
     }
     let viewer = first_viewer.context("Conecte um provedor ou use --demo.")?;
     Ok(json!({
@@ -327,18 +451,21 @@ pub fn read(args: &Args) -> Result<Value> {
         "prs": prs,
         "sync": {
             "warnings": warnings,
-            "publicOnly": args.public
+            "failedProviders": failed_providers,
+            "publicOnly": public
         }
     }))
 }
 
 fn check(id: &str, projects: &[String]) -> Result<()> {
     let provider = Provider::new(id, false)?;
-    let viewer = provider.viewer()?;
-    for repo in repos(id, projects)? {
-        provider.changes(&repo, &viewer, 1, &mut vec![])?;
-    }
-    Ok(())
+    block_on(async {
+        let viewer = provider.viewer().await?;
+        for repo in repos(id, projects)? {
+            provider.changes(&repo, &viewer, 1, &mut vec![]).await?;
+        }
+        Ok(())
+    })
 }
 
 pub fn settings(action: &str, body: &Value) -> Result<Value> {
@@ -358,7 +485,9 @@ pub fn settings(action: &str, body: &Value) -> Result<Value> {
     let mut auth = load("credentials.json")?;
     match action {
         "read" => (),
-        "discover" => return Ok(json!({ "repositories": Provider::new(id, false)?.discover()? })),
+        "discover" => {
+            return Ok(json!({ "repositories": block_on(Provider::new(id, false)?.discover())? }));
+        }
         "login" => {
             let token = text(&body["token"]).trim();
             let email = text(&body["email"]).trim();
@@ -366,7 +495,7 @@ pub fn settings(action: &str, body: &Value) -> Result<Value> {
             let mut provider = Provider::new(id, true)?;
             provider.token = token.to_string();
             provider.email = email.to_string();
-            let login = provider.viewer()?;
+            let login = block_on(provider.viewer())?;
             auth[id] = json!({
                 "token": token,
                 "login": login,

@@ -1,14 +1,10 @@
 //! The CLI and MCP share polling and round identity. Each caller supplies
 //! its own cancellation, error handling, and delivery policy.
-use crate::{Args, agents, load, output, rows};
+use crate::{Args, agents, load_async, output, rows};
 use anyhow::{Result, ensure};
 use diffround_core::i18n::tr;
 use serde_json::{Value, json};
-use std::{
-    collections::HashSet,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, time::Duration};
 
 fn parse_seconds(raw: &str) -> Option<u64> {
     let value = raw.trim();
@@ -72,14 +68,10 @@ impl Poll {
         })
     }
 
-    fn next_delay(&self, failures: u32, elapsed: Duration) -> Duration {
+    fn next_delay(&self, failures: u32) -> Duration {
         // Double the interval on the first three failures. Never sleep over 15 minutes.
         let multiplier = 2_u64.pow(failures.min(3));
-        let delay = Duration::from_secs((self.interval * multiplier).min(900));
-        match self.timeout {
-            Some(limit) => delay.min(Duration::from_secs(limit).saturating_sub(elapsed)),
-            None => delay,
-        }
+        Duration::from_secs((self.interval * multiplier).min(900))
     }
 
     fn process_batch(
@@ -104,35 +96,46 @@ impl Poll {
         Ok(false)
     }
 
-    /// Returns true when the caller accepts a round, false on timeout or cancellation.
-    pub fn wait(
+    /// One deadline covers provider reads, retries and sleeps. Dropping the
+    /// future on Ctrl+C or MCP cancellation also drops the active request.
+    pub async fn wait(
         mut self,
         args: &Args,
-        mut sleep: impl FnMut(Duration) -> bool,
         mut on_error: impl FnMut(anyhow::Error, u32),
         mut emit: impl FnMut(&Value, &str) -> Result<bool>,
     ) -> Result<bool> {
-        let start = Instant::now();
-        let mut failures = 0u32;
-        loop {
-            match load(args).and_then(|snapshot| rows(args, &snapshot)) {
-                Ok(batch) => {
-                    failures = 0;
-                    if self.process_batch(&batch, &mut emit)? {
-                        return Ok(true);
+        let limit = self.timeout.map(Duration::from_secs);
+        let polling = async {
+            let mut failures = 0u32;
+            loop {
+                match load_batch(args).await {
+                    Ok(batch) => {
+                        failures = 0;
+                        if self.process_batch(&batch, &mut emit)? {
+                            return Ok(true);
+                        }
+                    }
+                    Err(error) => {
+                        failures = failures.saturating_add(1);
+                        on_error(error, failures);
                     }
                 }
-                Err(error) => {
-                    failures = failures.saturating_add(1);
-                    on_error(error, failures);
-                }
+                tokio::time::sleep(self.next_delay(failures)).await;
             }
-            let delay = self.next_delay(failures, start.elapsed());
-            if delay.is_zero() || !sleep(delay) {
-                return Ok(false);
-            }
+        };
+        match limit {
+            Some(limit) => tokio::time::timeout(limit, polling)
+                .await
+                .unwrap_or(Ok(false)),
+            None => polling.await,
         }
     }
+}
+
+async fn load_batch(args: &Args) -> Result<Vec<Value>> {
+    let (snapshot, _) = load_async(args).await?;
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || rows(&args, &snapshot)).await?
 }
 
 pub fn event(row: &Value, token: &str, prompt_field: &str) -> Result<Value> {
@@ -208,12 +211,8 @@ pub fn run(args: &Args) -> Result<()> {
     if !args.json {
         print_watch_settings(&poll);
     }
-    let found = poll.wait(
+    let polling = poll.wait(
         args,
-        |delay| {
-            thread::sleep(delay);
-            true
-        },
         |error, failures| {
             let retry = tr(&format!(
                 "Não consegui ler as origens agora ({failures}ª vez seguida). Tento de novo em instantes."
@@ -224,9 +223,24 @@ pub fn run(args: &Args) -> Result<()> {
             print_round(args, row, token)?;
             Ok(args.once)
         },
-    )?;
-    if found {
-        return Ok(());
+    );
+    // The CLI owns this runtime. MCP polls use the host's shared runtime.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let outcome = runtime.block_on(async {
+        tokio::select! {
+            result = polling => result.map(Some),
+            interrupted = tokio::signal::ctrl_c() => {
+                interrupted?;
+                Ok(None)
+            }
+        }
+    })?;
+    match outcome {
+        None => std::process::exit(130),
+        Some(true) => return Ok(()),
+        Some(false) => {}
     }
     if args.json {
         println!("{}", json!({ "event": "timeout", "at": timestamp() }));
@@ -281,17 +295,30 @@ mod tests {
     }
 
     #[test]
-    fn backoff_respects_polling_cap_and_remaining_time() -> Result<()> {
-        let mut poll = Poll::from_args(&Args::default())?;
-        assert_eq!(poll.next_delay(0, Duration::ZERO), Duration::from_secs(120));
-        assert_eq!(poll.next_delay(1, Duration::ZERO), Duration::from_secs(240));
-        assert_eq!(poll.next_delay(4, Duration::ZERO), Duration::from_secs(900));
-        poll.timeout = Some(30);
-        assert_eq!(
-            poll.next_delay(2, Duration::from_secs(25)),
-            Duration::from_secs(5)
+    fn backoff_respects_polling_cap() -> Result<()> {
+        let poll = Poll::from_args(&Args::default())?;
+        assert_eq!(poll.next_delay(0), Duration::from_secs(120));
+        assert_eq!(poll.next_delay(1), Duration::from_secs(240));
+        assert_eq!(poll.next_delay(4), Duration::from_secs(900));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn watch_timeout_interrupts_the_initial_sleep() -> Result<()> {
+        let args = Args {
+            demo: true,
+            new: true,
+            timeout: Some("1".into()),
+            ..Args::default()
+        };
+        let poll = Poll::from_args(&args)?;
+        let pending = poll.wait(
+            &args,
+            |error, _| panic!("{error}"),
+            |_, _| panic!("baseline emitted"),
         );
-        assert_eq!(poll.next_delay(2, Duration::from_secs(31)), Duration::ZERO);
+        let found = tokio::time::timeout(Duration::from_secs(3), pending).await??;
+        assert!(!found);
         Ok(())
     }
 }

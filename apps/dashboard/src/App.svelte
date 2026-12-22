@@ -46,7 +46,18 @@
   let sheet = $state<Sheet>('source');
   let theme = $state(preference('theme', 'system'));
   let autoRefresh = $state(preference('auto-refresh', 'on') === 'on');
-  let busy = $state(false);
+  // Provider reads run independently from changes to the displayed queue.
+  let sync = $state<'loading' | 'refreshing' | 'cancelling' | 'idle'>(native ? 'loading' : 'idle');
+  let syncFailed = $state(false);
+  let partial = $state(false);
+  let revision = -1;
+  let syncRequest: AbortController | undefined;
+  let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let mutation = $state<'load' | 'mark' | 'import' | 'demo' | null>(null);
+  let saving = $state(false);
+  let exporting = $state(false);
+  let promptRevision = -1;
   let error = $state('');
 
   const offline = native ? null : new OfflineQueue();
@@ -114,56 +125,107 @@
   });
 
   function updateQueue(payload: Payload) {
+    // A slow refresh may arrive after a newer mark, import or cancellation.
+    if (payload.revision !== undefined) {
+      if (payload.revision < revision) return false;
+      revision = payload.revision;
+    }
     allRows = payload.rows;
     mode = payload.mode;
-    if (payload.prompts) prompts = payload.prompts;
+    if (payload.prompts && revision >= promptRevision) prompts = payload.prompts;
     if (payload.trophies) trophies = payload.trophies.trophies;
+    partial = !!payload.partial;
+    syncFailed = !!payload.syncFailed;
+    return true;
   }
 
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    busy = true;
-    error = '';
+  function stopPolling() {
+    clearTimeout(pollTimer);
+    syncRequest?.abort();
+    syncRequest = undefined;
+    sync = 'idle';
+  }
+
+  async function synchronize(endpoint: 'rows' | 'refresh' | 'cancel-refresh', pollDelay = 60) {
+    if (endpoint === 'refresh' && sync !== 'idle') return;
+    clearTimeout(pollTimer);
+    syncRequest?.abort();
+    const controller = new AbortController();
+    syncRequest = controller;
+    if (endpoint === 'refresh') sync = 'refreshing';
+    if (endpoint === 'cancel-refresh') sync = 'cancelling';
+
     try {
-      await action();
+      const body = endpoint === 'rows' ? undefined : {};
+      const payload = await request(endpoint, body, controller.signal);
+      if (controller.signal.aborted) return;
+      const applied = updateQueue(payload);
+      // Startup refresh runs on the server before the browser connects. Poll
+      // until it finishes, without starting another provider request.
+      if (!applied || payload.refreshing) {
+        sync = 'refreshing';
+        // Check quickly at startup, then back off for slower providers.
+        const nextDelay = Math.min(pollDelay * 2, 1000);
+        pollTimer = setTimeout(() => void synchronize('rows', nextDelay), pollDelay);
+      } else {
+        sync = 'idle';
+      }
     } catch {
-      error = 'Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';
-    } finally {
-      busy = false;
+      if (controller.signal.aborted) return;
+      sync = 'idle';
+      syncFailed = true;
     }
-  }
-
-  if (offline) {
-    try {
-      updateQueue(offline.rows());
-    } catch {
-      error = 'Não foi possível iniciar o motor de revisão. Recarregue a página.';
-    }
-  }
-
-  function refresh() {
-    return run(async () => updateQueue(await request('refresh', {})));
   }
 
   onMount(() => {
-    if (!native) return;
-    void run(async () => updateQueue(await request('rows')));
+    if (offline) {
+      void changeQueue('load', () => offline.rows());
+      return;
+    }
+    void synchronize('rows');
     const timer = setInterval(() => {
-      if (autoRefresh && isConnected && !document.hidden && !dialog.open) void refresh();
+      if (autoRefresh && isConnected && !document.hidden && !dialog.open && !mutation)
+        void synchronize('refresh');
     }, REFRESH_INTERVAL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      stopPolling();
+    };
   });
+
+  // Serialize changes to the same snapshot. Browsing, filtering, agent
+  // context and background sync do not require this lock.
+  async function changeQueue(kind: NonNullable<typeof mutation>, action: () => Promise<Payload>) {
+    if (mutation) return;
+    mutation = kind;
+    error = '';
+    try {
+      const payload = await action();
+      if (!updateQueue(payload)) return;
+      if (kind === 'import') {
+        stopPolling();
+        resetQueueView();
+      }
+    } catch {
+      error =
+        kind === 'load'
+          ? 'Não foi possível iniciar o motor de revisão. Recarregue a página.'
+          : 'Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';
+    } finally {
+      mutation = null;
+    }
+  }
 
   function mark(action: Action) {
     const row = current;
     if (!row) return;
     dialog.close();
-    void run(async () => {
+    void changeQueue('mark', async () => {
       const payload = offline
-        ? offline.mark(row, action)
+        ? await offline.mark(row, action)
         : await request('mark', { key: row.key, action });
-      updateQueue(payload);
-      selectedKey = '';
+      if (selectedKey === row.key) selectedKey = '';
+      return payload;
     });
   }
 
@@ -172,43 +234,58 @@
     snapshotInput.value = '';
     if (!file) return;
     dialog.close();
-    void run(async () => {
+    void changeQueue('import', async () => {
       const snapshot = await readSnapshot(file);
-      const payload = offline
-        ? offline.importSnapshot(snapshot)
-        : await request('import', snapshot);
-      updateQueue(payload);
-      resetQueueView();
+      return offline ? offline.importSnapshot(snapshot) : request('import', snapshot);
     });
   }
 
-  function exportSnapshot() {
-    return run(async () => {
+  async function exportSnapshot() {
+    exporting = true;
+    error = '';
+    try {
       const snapshot = offline ? offline.snapshot : await request<unknown>('export', {});
       downloadSnapshot(snapshot);
-    });
+    } catch {
+      error = 'Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';
+    } finally {
+      exporting = false;
+    }
   }
 
-  function savePrompts() {
-    return run(async () => {
-      prompts = native ? await request<Prompts>('prompts', promptDraft) : { ...promptDraft };
-      dialog.close();
-    });
+  async function savePrompts() {
+    saving = true;
+    error = '';
+    try {
+      if (native) {
+        // A prompt save returns no rows. Keep its revision separate so a mark
+        // already in flight can still update the queue without undoing the save.
+        const saved = await request<Prompts & { revision: number }>('prompts', promptDraft);
+        if (saved.revision >= revision) {
+          prompts = { review: saved.review, explain: saved.explain };
+          promptRevision = saved.revision;
+        }
+      } else {
+        prompts = { ...promptDraft };
+      }
+      if (sheet === 'prompts') dialog.close();
+    } catch {
+      error = 'Não foi possível concluir a ação. Confira a fonte de dados e tente novamente.';
+    } finally {
+      saving = false;
+    }
   }
 
   function changeDemo(action: 'simulate' | 'restore') {
     const simulate = action === 'simulate';
-    if (offline) {
-      updateQueue(offline.loadDemo(simulate));
+    return changeQueue('demo', async () => {
+      const payload = offline
+        ? await offline.loadDemo(simulate)
+        : await request(simulate ? 'simulate' : 'refresh', {});
       simulatedCommit = simulate;
-      resetQueueView();
-      dialog.close();
-      return;
-    }
-    return run(async () => {
-      updateQueue(await request(simulate ? 'simulate' : 'refresh', {}));
-      simulatedCommit = simulate;
-      if (!simulate) dialog.close();
+      if (offline) resetQueueView();
+      if (!simulate && sheet === 'source') dialog.close();
+      return payload;
     });
   }
 </script>
@@ -305,19 +382,44 @@
         <button
           id="refresh"
           class="quiet"
-          disabled={(native && busy) || simulatedCommit}
+          disabled={!!mutation || simulatedCommit}
           onclick={() => changeDemo('simulate')}
         >
           {@render icon('refresh')}
           {label('Simular novo commit')}
         </button>
+      {:else if native && (sync === 'refreshing' || sync === 'cancelling')}
+        <button
+          id="cancel-refresh"
+          class="quiet"
+          disabled={sync === 'cancelling'}
+          onclick={() => synchronize('cancel-refresh')}
+        >
+          {label('Cancelar atualização')}
+        </button>
       {:else if native}
-        <button id="refresh" class="quiet" disabled={busy} onclick={refresh}>
+        <button
+          id="refresh"
+          class="quiet"
+          disabled={sync === 'loading' || mutation === 'import'}
+          onclick={() => synchronize('refresh')}
+        >
           {@render icon('refresh')}
           {label('Atualizar')}
         </button>
       {/if}
     </header>
+    <div role="status" class="sync-status">
+      {#if mutation === 'import'}{label('Abrindo snapshot…')}
+      {:else if mutation === 'load' || sync === 'loading'}{label('Carregando…')}
+      {:else if sync === 'refreshing'}{label('Atualizando a fila…')}
+      {:else if sync === 'cancelling'}{label('Cancelando atualização…')}
+      {:else if syncFailed}{label('Não foi possível atualizar a fila. Tente novamente.')}
+      {:else if partial}{label(
+          'Algumas origens não responderam. A fila mostra apenas as disponíveis.',
+        )}
+      {/if}
+    </div>
     {#if error}<p role="alert">{display(error)}</p>{/if}
     <div class="workgrid">
       <section class="queue" aria-labelledby="queue-heading">
@@ -384,8 +486,12 @@
         </div>
         <div id="feed">
           <QueueGroups {view} rows={visible} selectedKey={current?.key} onselect={select} />
-          {#if !visible.length}<p role="status">{label('Nenhuma mudança encontrada.')}</p>
-            {#if native && !allRows.length && !busy}<button
+          {#if !visible.length && (allRows.length || (sync === 'idle' && !mutation))}<p
+              role="status"
+            >
+              {label('Nenhuma mudança encontrada.')}
+            </p>
+            {#if native && !allRows.length && mode === modes.disconnected}<button
                 class="primary"
                 onclick={() => show('connections')}
               >
@@ -394,9 +500,9 @@
         </div>
       </section>
       <aside id="inspector" class="inspector" aria-label={label('Contexto da mudança')}>
-        {#if current}<Inspector row={current} {mark} packet={() => show('packet')} />{:else}<p
-            class="empty-inspect"
-          >
+        {#if current}<fieldset class="review-actions" disabled={!!mutation}>
+            <Inspector row={current} {mark} packet={() => show('packet')} />
+          </fieldset>{:else}<p class="empty-inspect">
             {label('Selecione uma mudança na fila.')}
           </p>{/if}
       </aside>
@@ -425,7 +531,9 @@
       </button>
     </div>
     {#if sheet === 'details' && current}
-      <Inspector row={current} {mark} packet={() => show('packet')} />
+      <fieldset class="review-actions" disabled={!!mutation}>
+        <Inspector row={current} {mark} packet={() => show('packet')} />
+      </fieldset>
     {:else if sheet === 'packet' && current}
       <Packet row={current} {prompts} connected={isConnected} />
     {:else if sheet === 'source'}
@@ -443,22 +551,28 @@
           {label('Atualizar a cada 2 minutos')}
         </label>
       {/if}
-      <button class="primary" data-action="import" onclick={() => snapshotInput.click()}>
+      <button
+        class="primary"
+        data-action="import"
+        disabled={!!mutation || saving}
+        onclick={() => snapshotInput.click()}
+      >
         {label('Abrir snapshot')}
       </button>
       <button
         class="secondary"
-        disabled={busy || mode === modes.disconnected}
+        disabled={exporting || !!mutation || mode === modes.loading || mode === modes.disconnected}
         onclick={exportSnapshot}
       >
-        {label('Exportar snapshot')}
+        {label(exporting ? 'Exportando…' : 'Exportar snapshot')}
       </button>
       {#if isDemo || !native}
-        <button class="quiet" onclick={() => changeDemo('restore')}>
+        <button class="quiet" disabled={!!mutation} onclick={() => changeDemo('restore')}>
           {label('Restaurar demonstração')}
         </button>
       {/if}
       <p>{label('Use um snapshot v1 em JSON de até 5 MiB.')}</p>
+      {#if error}<p role="alert">{display(error)}</p>{/if}
     {:else if sheet === 'trophies'}
       {#each trophies as trophy}
         <div class="trophy" class:won={trophy.unlocked}>
@@ -478,7 +592,9 @@
         {label('Explicação')}
         <textarea maxlength="1200" bind:value={promptDraft.explain}></textarea>
       </label>
-      <button class="primary" disabled={busy} onclick={savePrompts}>{label('Salvar')}</button>
+      <button class="primary" disabled={saving || mutation === 'import'} onclick={savePrompts}>
+        {label(saving ? 'Salvando…' : 'Salvar')}
+      </button>
       {#if error}<p role="alert">{display(error)}</p>{/if}
     {:else if sheet === 'connections'}
       <Connections simulate={isDemo || mode === modes.snapshot} />
@@ -494,8 +610,24 @@
   [role='status'] {
     padding: 1rem;
   }
+  .sync-status:empty {
+    padding: 0;
+  }
+  .sync-status:not(:empty) {
+    background: var(--panel);
+    color: var(--muted);
+    padding: 0.5rem 1rem;
+    font-size: 0.875rem;
+  }
+  .review-actions {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
   @media (max-width: 860px) {
-    #refresh {
+    #refresh,
+    #cancel-refresh {
       font-size: 0.75rem;
       padding-inline: 4px;
     }

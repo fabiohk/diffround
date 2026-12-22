@@ -188,7 +188,7 @@ fn normalize_bitbucket_reviews(change: &mut Value) {
 }
 
 impl Provider<'_> {
-    pub(super) fn changes(
+    pub(super) async fn changes(
         &self,
         repo: &str,
         viewer: &str,
@@ -209,7 +209,7 @@ impl Provider<'_> {
                 "state=OPEN&sort=-updated_on&pagelen",
             ),
         };
-        let data = self.get(&format!("{route}?{query}={limit}"))?;
+        let data = self.get(&format!("{route}?{query}={limit}")).await?;
         let rows = if self.id == "bitbucket" {
             &data["values"]
         } else {
@@ -219,45 +219,63 @@ impl Provider<'_> {
         if rows.len() >= limit {
             warnings.push(format!("Limite de {limit} mudanças em {repo}."))
         }
+        let jobs = rows
+            .iter()
+            .take(limit)
+            .map(|raw| self.enrich(repo, viewer, &route, raw))
+            .collect::<Vec<_>>();
+        let mut pending = stream::iter(jobs).buffered(HISTORIES_PER_REPO);
         let mut changes = Vec::new();
-        for raw in rows.iter().take(limit) {
-            let mut change = row(self.id, self.host(), repo, raw)?;
-            if self.id == "bitbucket" {
-                normalize_bitbucket_users(&mut change);
-            }
-            // A missing draft flag does not prove that this PR is ready for review.
-            if change["draft"] == false {
-                let path = format!("{route}/{}", change["number"]);
-                let own = text(&change["author"]).eq_ignore_ascii_case(viewer);
-                let history = match self.id {
-                    "github" => self.github(repo, &path, viewer, own, &mut change),
-                    "gitlab" => self.gitlab(&path, own, &mut change),
-                    _ => self.bitbucket(&path, raw, own, &mut change),
-                };
-                if history.is_err() {
-                    warnings.push(format!(
-                        "Histórico incompleto em {repo}#{}.",
-                        change["number"]
-                    ));
-                }
-                if self.id == "gitlab"
-                    && change["reviewsComplete"] == true
-                    && needs_chain(&change, viewer)
-                    && let Ok(commits) = self.pages(&format!("{path}/commits"), 3)
-                {
-                    change["linearCommits"] =
-                        json!(chain(&commits, text(&change["head"]), "id", "parent_ids"));
-                }
-            }
-            if self.id == "bitbucket" {
-                normalize_bitbucket_reviews(&mut change);
-            }
+        while let Some((change, warning)) = pending.try_next().await? {
             changes.push(change);
+            warnings.extend(warning);
         }
         Ok(changes)
     }
 
-    fn pages(&self, path: &str, max: usize) -> Result<Vec<Value>> {
+    async fn enrich(
+        &self,
+        repo: &str,
+        viewer: &str,
+        route: &str,
+        raw: &Value,
+    ) -> Result<(Value, Option<String>)> {
+        let mut warning = None;
+        let mut change = row(self.id, self.host(), repo, raw)?;
+        if self.id == "bitbucket" {
+            normalize_bitbucket_users(&mut change);
+        }
+        // A missing draft flag does not prove that this PR is ready for review.
+        if change["draft"] == false {
+            let path = format!("{route}/{}", change["number"]);
+            let own = text(&change["author"]).eq_ignore_ascii_case(viewer);
+            let history = match self.id {
+                "github" => self.github(repo, &path, viewer, own, &mut change).await,
+                "gitlab" => self.gitlab(&path, own, &mut change).await,
+                _ => self.bitbucket(&path, raw, own, &mut change).await,
+            };
+            if history.is_err() {
+                warning = Some(format!(
+                    "Histórico incompleto em {repo}#{}.",
+                    change["number"]
+                ));
+            }
+            if self.id == "gitlab"
+                && change["reviewsComplete"] == true
+                && needs_chain(&change, viewer)
+                && let Ok(commits) = self.pages(&format!("{path}/commits"), 3).await
+            {
+                change["linearCommits"] =
+                    json!(chain(&commits, text(&change["head"]), "id", "parent_ids"));
+            }
+        }
+        if self.id == "bitbucket" {
+            normalize_bitbucket_reviews(&mut change);
+        }
+        Ok((change, warning))
+    }
+
+    async fn pages(&self, path: &str, max: usize) -> Result<Vec<Value>> {
         let mut out = vec![];
         let param = if self.id == "bitbucket" {
             "pagelen"
@@ -265,7 +283,7 @@ impl Provider<'_> {
             "per_page"
         };
         for page in 1..=max {
-            let data = self.get(&format!("{path}?{param}=100&page={page}"))?;
+            let data = self.get(&format!("{path}?{param}=100&page={page}")).await?;
             let rows = if self.id == "bitbucket" {
                 &data["values"]
             } else {
@@ -280,8 +298,8 @@ impl Provider<'_> {
         bail!("Histórico incompleto.")
     }
 
-    fn github_author_status(&self, repo: &str, path: &str, head: &str, change: &mut Value) {
-        let detail = self.get(path).unwrap_or_default();
+    async fn github_author_status(&self, repo: &str, path: &str, head: &str, change: &mut Value) {
+        let detail = self.get(path).await.unwrap_or_default();
         if detail["head"]["sha"] == head {
             change["merge"] = json!(match text(&detail["mergeable_state"]) {
                 "dirty" => "conflict",
@@ -292,9 +310,11 @@ impl Provider<'_> {
         let api = format!("/repos/{repo}/commits/{head}");
         let checks = self
             .get(&format!("{api}/check-runs?per_page=100"))
+            .await
             .unwrap_or_default();
         let statuses = self
             .get(&format!("{api}/status?per_page=100"))
+            .await
             .unwrap_or_default();
         let mut states: Vec<_> = items(&statuses["statuses"])
             .iter()
@@ -312,7 +332,7 @@ impl Provider<'_> {
         change["ci"] = json!(ci(states));
     }
 
-    fn github(
+    async fn github(
         &self,
         repo: &str,
         path: &str,
@@ -322,10 +342,10 @@ impl Provider<'_> {
     ) -> Result<()> {
         let head = text(&change["head"]).to_owned();
         if own && is_commit_hash(&head) {
-            self.github_author_status(repo, path, &head, change);
+            self.github_author_status(repo, path, &head, change).await;
         }
         let mut reviews = vec![];
-        for review in self.pages(&format!("{path}/reviews"), 3)? {
+        for review in self.pages(&format!("{path}/reviews"), 3).await? {
             if review["state"] == "PENDING" {
                 continue;
             }
@@ -341,7 +361,7 @@ impl Provider<'_> {
                 text(&review["commit_id"]),
             ));
         }
-        if let Some(commits) = self.github_ancestry(repo, viewer, &reviews, &head) {
+        if let Some(commits) = self.github_ancestry(repo, viewer, &reviews, &head).await {
             change["linearCommits"] = json!(commits);
         }
         change["reviews"] = json!(reviews);
@@ -351,7 +371,7 @@ impl Provider<'_> {
 
     // Only report commits since review when the entire comparison is available
     // and every commit is a direct, detail-parent successor of the previous one.
-    fn github_ancestry(
+    async fn github_ancestry(
         &self,
         repo: &str,
         viewer: &str,
@@ -372,6 +392,7 @@ impl Provider<'_> {
         }
         let comparison = self
             .get(&format!("/repos/{repo}/compare/{from}...{head}"))
+            .await
             .ok()?;
         let commits = items(&comparison["commits"]);
         if comparison["status"] != "ahead"
@@ -403,9 +424,9 @@ impl Provider<'_> {
         (previous == head).then(|| json!(chain))
     }
 
-    fn gitlab(&self, path: &str, own: bool, change: &mut Value) -> Result<()> {
+    async fn gitlab(&self, path: &str, own: bool, change: &mut Value) -> Result<()> {
         if own
-            && let Ok(detail) = self.get(path)
+            && let Ok(detail) = self.get(path).await
             && detail["sha"] == change["head"]
         {
             change["merge"] = json!(match text(&detail["detailed_merge_status"]) {
@@ -419,7 +440,7 @@ impl Provider<'_> {
                 change["ci"] = json!(ci(vec![text(&detail["head_pipeline"]["status"])]))
             }
         }
-        if let Ok(reviewers) = self.get(&format!("{path}/reviewers")) {
+        if let Ok(reviewers) = self.get(&format!("{path}/reviewers")).await {
             change["reviewers"] = json!(
                 items(&reviewers)
                     .iter()
@@ -429,9 +450,9 @@ impl Provider<'_> {
             );
         }
         ensure!(!self.token.is_empty());
-        let versions = self.pages(&format!("{path}/versions"), 3)?;
+        let versions = self.pages(&format!("{path}/versions"), 3).await?;
         let mut reviews = vec![];
-        for note in self.pages(&format!("{path}/notes"), 5)? {
+        for note in self.pages(&format!("{path}/notes"), 5).await? {
             let state = if note["system"] == true {
                 match text(&note["body"]) {
                     "approved this merge request" => "APPROVED",
@@ -462,9 +483,15 @@ impl Provider<'_> {
         Ok(())
     }
 
-    fn bitbucket(&self, path: &str, raw: &Value, own: bool, change: &mut Value) -> Result<()> {
+    async fn bitbucket(
+        &self,
+        path: &str,
+        raw: &Value,
+        own: bool,
+        change: &mut Value,
+    ) -> Result<()> {
         ensure!(!self.token.is_empty());
-        let commits = self.pages(&format!("{path}/commits"), 3)?;
+        let commits = self.pages(&format!("{path}/commits"), 3).await?;
         let expand = |short: &str| {
             commits
                 .iter()
@@ -476,7 +503,7 @@ impl Provider<'_> {
         ensure!(!head.is_empty());
         change["head"] = json!(head);
         change["linearCommits"] = json!(chain(&commits, head, "hash", "parents"));
-        if own && let Ok(statuses) = self.pages(&format!("{path}/statuses"), 1) {
+        if own && let Ok(statuses) = self.pages(&format!("{path}/statuses"), 1).await {
             let head_statuses = statuses
                 .iter()
                 .filter(|status| status["commit"]["hash"] == head)
@@ -484,7 +511,7 @@ impl Provider<'_> {
                 .collect();
             change["ci"] = json!(ci(head_statuses));
         }
-        let activity = self.pages(&format!("{path}/activity"), 5)?;
+        let activity = self.pages(&format!("{path}/activity"), 5).await?;
         let mut reviews = vec![];
         for entry in &activity {
             for (kind, state) in [
@@ -626,7 +653,7 @@ mod tests {
             ],
         );
         let mut row = json!({});
-        p.gitlab("/1", false, &mut row).unwrap();
+        block_on(p.gitlab("/1", false, &mut row)).unwrap();
         assert_eq!(row["reviews"][0]["commit"], "12345678");
         assert_eq!(row["reviews"][0]["state"], "APPROVED");
     }
@@ -654,8 +681,7 @@ mod tests {
             ],
         );
         let mut row = json!({"head": "1234567", "reviewers": ["alice"]});
-        p.bitbucket("/1", &json!({"participants": []}), false, &mut row)
-            .unwrap();
+        block_on(p.bitbucket("/1", &json!({"participants": []}), false, &mut row)).unwrap();
         assert_eq!(row["reviews"][0]["commit"], "123456789ab");
         assert_eq!(row["reviews"][0]["state"], "COMMENTED");
         assert_eq!(row["reviewers"], json!([]));
@@ -671,8 +697,7 @@ mod tests {
             )],
         );
         let mut row = json!({});
-        p.github("owner/repo", "/1", "alice", false, &mut row)
-            .unwrap();
+        block_on(p.github("owner/repo", "/1", "alice", false, &mut row)).unwrap();
         assert_eq!(row["reviews"], json!([]));
         assert_eq!(row["reviewsComplete"], true);
     }
@@ -741,8 +766,7 @@ mod boundaries {
                 ],
             );
             let mut row = json!({"head": head, "linearCommits": []});
-            p.github("owner/repo", "/1", "viewer", false, &mut row)
-                .unwrap();
+            block_on(p.github("owner/repo", "/1", "viewer", false, &mut row)).unwrap();
             assert_eq!(row["reviewsComplete"], true);
             assert_eq!(
                 items(&row["linearCommits"]).len(),
@@ -778,12 +802,12 @@ mod boundaries {
             ],
         );
         let mut warnings = vec![];
-        let rows = p.changes("org/repo", "me", 10, &mut warnings).unwrap();
+        let rows = block_on(p.changes("org/repo", "me", 10, &mut warnings)).unwrap();
         assert_eq!(rows[0]["reviewers"], json!(["me"]));
         assert_eq!(rows[0]["reviewsComplete"], false);
         assert!(!warnings.is_empty());
         assert!(!rows[0].to_string().contains("never forward"));
-        assert!(p.changes("other/repo", "me", 10, &mut vec![]).is_err());
+        assert!(block_on(p.changes("other/repo", "me", 10, &mut vec![])).is_err());
     }
 
     #[test]

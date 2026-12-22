@@ -15,6 +15,8 @@ use diffround_core::{
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+mod refresh;
+
 include!(concat!(env!("OUT_DIR"), "/assets.rs"));
 
 struct Session {
@@ -24,6 +26,10 @@ struct Session {
     local: Value,
     history: Value,
     prompts: Value,
+    revision: u64,
+    refresh: Option<refresh::Refresh>,
+    sync_failed: bool,
+    partial: bool,
 }
 
 impl Session {
@@ -31,18 +37,29 @@ impl Session {
         !self.imported && self.args.connected()
     }
 
-    fn refresh(&mut self) -> Result<()> {
-        let configured =
-            self.args.has_direct_connectors() || !self.args.connected() || providers::configured()?;
-        self.data = if configured {
-            Some(load(&self.args)?)
-        } else {
-            None
-        };
-        self.imported = false;
+    fn new(args: Args) -> Self {
+        Self {
+            args,
+            data: None,
+            local: json!({}),
+            history: Value::Null,
+            prompts: json!({"review":"","explain":""}),
+            imported: false,
+            revision: 0,
+            refresh: None,
+            sync_failed: false,
+            partial: false,
+        }
+    }
+
+    fn replace_source(&mut self, data: Option<Snapshot>, imported: bool) {
+        self.cancel_refresh();
+        self.data = data;
+        self.imported = imported;
         self.local = json!({});
         self.history = Value::Null;
-        Ok(())
+        self.partial = false;
+        self.sync_failed = false;
     }
 
     fn items(&self) -> Result<Vec<Value>> {
@@ -109,12 +126,16 @@ impl Session {
         };
         let trophies = if !self.live() {
             marks::simulate(&mut self.history, &rows, None)
-        } else if self.data.is_some() {
+        } else if self.data.is_some() && !self.partial {
             marks::trophies(&rows, None)?
         } else {
             marks::status()?
         };
         Ok(json!({
+            "refreshing": self.refresh.is_some(),
+            "syncFailed": self.sync_failed,
+            "partial": self.partial,
+            "revision": self.revision,
             "rows": rows,
             "mode": mode,
             "prompts": self.preferences()?,
@@ -143,18 +164,6 @@ impl Session {
         }
         self.prompts = agents::validate(prompts)?;
         Ok(self.prompts.clone())
-    }
-
-    fn connection_settings(&mut self, action: &str, body: &Value) -> Result<Value> {
-        ensure!(
-            self.live() && !self.args.has_direct_connectors(),
-            "Configuração local indisponível."
-        );
-        let result = providers::settings(action, body)?;
-        if matches!(action, "disconnect" | "logout" | "connect") {
-            self.data = None;
-        }
-        Ok(result)
     }
 
     fn launch_agent(&self, row: &Value, body: &Value, open_terminal: bool) -> Result<Value> {
@@ -202,7 +211,7 @@ impl Session {
         }
         if self.live() {
             marks::set(row, action)?;
-            if action == "take" {
+            if action == "take" && !self.partial {
                 marks::trophies(items, Some(row))?;
             }
         } else {
@@ -216,21 +225,24 @@ impl Session {
     }
 
     fn api(&mut self, path: &str, body: Value) -> Result<Value> {
-        if let Some(action) = path.strip_prefix("connections/") {
-            return self.connection_settings(action, &body);
-        }
         match path {
-            "rows" => (),
-            "refresh" => self.refresh()?,
+            "rows" => return self.payload(),
+            "cancel-refresh" => {
+                self.cancel_refresh();
+                return self.payload();
+            }
             "import" => {
-                self.data = Some(normalize(&body).map_err(anyhow::Error::msg)?);
-                self.imported = true;
-                self.local = json!({});
-                self.history = Value::Null;
+                let snapshot = normalize(&body).map_err(anyhow::Error::msg)?;
+                self.replace_source(Some(snapshot), true);
             }
             "export" => return self.export(),
             "simulate" => self.simulate_commit()?,
-            "prompts" => return self.save_prompts(body),
+            "prompts" => {
+                let mut saved = self.save_prompts(body)?;
+                self.revision += 1;
+                saved["revision"] = json!(self.revision);
+                return Ok(saved);
+            }
             "mark" | "launch" | "context" | "terminal" => {
                 let key = body["key"].as_str().unwrap_or_default();
                 let items = self.items()?;
@@ -259,6 +271,7 @@ impl Session {
             }
             _ => bail!("Rota inválida."),
         }
+        self.revision += 1;
         self.payload()
     }
 }
@@ -267,6 +280,59 @@ impl Session {
 struct App {
     host: String,
     session: Arc<Mutex<Session>>,
+    settings: Arc<Mutex<()>>,
+}
+
+impl App {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Session>> {
+        self.session
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Sessão encerrada."))
+    }
+
+    // Serialize profile writes separately. Discovery and login can make network
+    // requests and must never hold the queue lock while doing so.
+    fn connection_settings(&self, action: &str, body: &Value) -> Result<Value> {
+        let _settings = self
+            .settings
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Sessão encerrada."))?;
+        {
+            let session = self.lock()?;
+            ensure!(
+                session.live() && !session.args.has_direct_connectors(),
+                "Configuração local indisponível."
+            );
+        }
+        let result = providers::settings(action, body)?;
+        if matches!(action, "disconnect" | "logout" | "connect" | "login")
+            || (action == "device-poll" && result["pending"] != true)
+        {
+            let mut session = self.lock()?;
+            if session.live() {
+                session.replace_source(None, false);
+                session.revision += 1;
+            }
+        }
+        Ok(result)
+    }
+
+    async fn dispatch(self, endpoint: String, body: Value) -> Result<Value> {
+        if endpoint == "refresh" {
+            let app = self.clone();
+            let mut done = tokio::task::spawn_blocking(move || app.refresh()).await??;
+            // Completion and cancellation both close the channel.
+            let _ = done.changed().await;
+            return tokio::task::spawn_blocking(move || self.lock()?.payload()).await?;
+        }
+        tokio::task::spawn_blocking(move || {
+            if let Some(action) = endpoint.strip_prefix("connections/") {
+                return self.connection_settings(action, &body);
+            }
+            self.lock()?.api(&endpoint, body)
+        })
+        .await?
+    }
 }
 
 fn allowed_api_request(request: &Request, endpoint: &str) -> bool {
@@ -333,16 +399,8 @@ async fn route(State(app): State<App>, req: Request) -> Response {
         Ok(body) => body,
         Err(status) => return status.into_response(),
     };
-    let endpoint = endpoint.to_owned();
-    match tokio::task::spawn_blocking(move || {
-        app.session
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Sessão encerrada."))?
-            .api(&endpoint, body)
-    })
-    .await
-    {
-        Ok(Ok(result)) => Json(result).into_response(),
+    match app.dispatch(endpoint.to_owned(), body).await {
+        Ok(result) => Json(result).into_response(),
         _ => (
             StatusCode::BAD_REQUEST,
             Json(json!({"error":tr("Não foi possível concluir a ação.")})),
@@ -369,22 +427,12 @@ async fn headers(mut res: Response) -> Response {
 pub fn run(args: Args) -> Result<()> {
     let open = args.open || args.command == "start";
     let port = args.port.unwrap_or(4782);
-    let mut session = Session {
-        args,
-        data: None,
-        local: json!({}),
-        history: Value::Null,
-        prompts: json!({"review":"","explain":""}),
-        imported: false,
-    };
-    if let Err(e) = session.refresh() {
-        if !session.args.connected() || session.args.has_direct_connectors() {
-            return Err(e);
-        }
-        eprintln!(
-            "{}",
-            tr("Não foi possível sincronizar. Confira as conexões.")
-        )
+    let connected = args.connected();
+    let mut session = Session::new(args);
+    // Validate local files before announcing a URL. Network requests start
+    // only after the listener is bound, so a slow provider cannot delay startup.
+    if !connected {
+        session.data = Some(load(&session.args)?);
     }
     tokio::runtime::Runtime::new()?.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
@@ -393,14 +441,18 @@ pub fn run(args: Args) -> Result<()> {
         let state = App {
             host,
             session: Arc::new(Mutex::new(session)),
+            settings: Arc::new(Mutex::new(())),
         };
+        if connected {
+            state.refresh()?;
+        }
         let router = Router::new()
             .fallback(route)
             .with_state(state)
             .layer(axum::middleware::map_response(headers));
         println!("{} {url}", tr("DiffRound · abra"));
         if open {
-            let _ = webbrowser::open(&url);
+            tokio::task::spawn_blocking(move || webbrowser::open(&url));
         }
         axum::serve(listener, router).await?;
         Ok(())

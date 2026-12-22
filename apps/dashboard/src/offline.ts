@@ -57,14 +57,19 @@ export class OfflineQueue {
     this.marks = saved.marks;
   }
 
-  private evaluate(snapshot: unknown, marks: Marks, history: unknown, took?: Row): Payload {
-    const result = engine<OfflineResult>({ op: 'rows', snapshot, marks, history, took });
+  // Commit a change only after the worker validates and evaluates it. A failed
+  // operation must leave the previous snapshot, marks and trophies usable.
+  private async evaluate(snapshot: unknown, marks: Marks, history: unknown, took?: Row) {
+    const result = await engine<OfflineResult>({ op: 'rows', snapshot, marks, history, took });
+    this.snapshot = snapshot;
+    this.marks = marks;
     this.history = result.history;
-    return { rows: result.rows, mode: this.mode, trophies: { trophies: result.trophies } };
+    return { rows: result.rows, trophies: { trophies: result.trophies } };
   }
 
-  rows(took?: Row) {
-    return this.evaluate(this.snapshot, this.marks, this.history, took);
+  async rows(): Promise<Payload> {
+    const result = await this.evaluate(this.snapshot, this.marks, this.history);
+    return { ...result, mode: this.mode };
   }
 
   private saveProgress() {
@@ -72,35 +77,37 @@ export class OfflineQueue {
     save('inbox-v2', JSON.stringify({ v: 3, round: Number(this.simulated), local: this.marks }));
   }
 
-  loadDemo(simulateCommit: boolean) {
-    if (!simulateCommit) {
-      this.marks = {};
-      this.history = null;
-    }
+  async loadDemo(simulateCommit: boolean): Promise<Payload> {
+    const result = await this.evaluate(
+      demoSnapshot(simulateCommit),
+      simulateCommit ? this.marks : {},
+      simulateCommit ? this.history : null,
+    );
     this.simulated = simulateCommit;
     this.mode = modes.demo;
-    this.snapshot = demoSnapshot(simulateCommit);
-    const payload = this.rows();
     this.saveProgress();
-    return payload;
+    return { ...result, mode: this.mode };
   }
 
-  importSnapshot(snapshot: unknown): Payload {
-    // Let the engine validate the file before replacing the current session.
-    const payload = this.evaluate(snapshot, {}, null);
-    this.snapshot = snapshot;
-    this.marks = {};
+  async importSnapshot(snapshot: unknown): Promise<Payload> {
+    const result = await this.evaluate(snapshot, {}, null);
     this.mode = modes.snapshot;
-    return { ...payload, mode: this.mode };
+    return { ...result, mode: this.mode };
   }
 
-  mark(row: Row, action: Action) {
-    const mark = (this.marks[row.key] ??= {});
+  async mark(row: Row, action: Action): Promise<Payload> {
+    const mark = { ...this.marks[row.key] };
     if (action === 'take' || action === 'return') mark.taken = action === 'take';
     else mark.hidden = action === 'hide';
 
-    const payload = this.rows(action === 'take' ? row : undefined);
+    const marks = { ...this.marks, [row.key]: mark };
+    const result = await this.evaluate(
+      this.snapshot,
+      marks,
+      this.history,
+      action === 'take' ? row : undefined,
+    );
     this.saveProgress();
-    return payload;
+    return { ...result, mode: this.mode };
   }
 }

@@ -6,7 +6,7 @@ use diffround_core::{
     snapshot::{MAX_BYTES, normalize},
 };
 use serde_json::{Value, json};
-use std::io::Read;
+use std::io::{self, IsTerminal, Read};
 
 mod agents;
 mod marks;
@@ -185,10 +185,30 @@ fn load(args: &Args) -> Result<Snapshot> {
     } else {
         providers::read(args)?
     };
+    normalize_snapshot(raw, args.input.is_some())
+}
+
+// Network I/O stays cancellable. File access, parsing and normalization can
+// be expensive for large snapshots, so keep them off the runtime workers.
+async fn load_async(args: &Args) -> Result<(Snapshot, bool)> {
+    if !args.connected() {
+        let args = args.clone();
+        let snapshot = tokio::task::spawn_blocking(move || load(&args)).await??;
+        return Ok((snapshot, false));
+    }
+    let raw = providers::read_async(args).await?;
+    let partial = raw["sync"]["failedProviders"]
+        .as_array()
+        .is_some_and(|failed| !failed.is_empty());
+    let snapshot = tokio::task::spawn_blocking(move || normalize_snapshot(raw, false)).await??;
+    Ok((snapshot, partial))
+}
+
+fn normalize_snapshot(raw: Value, imported: bool) -> Result<Snapshot> {
     if let Some(warnings) = raw["sync"]["warnings"].as_array() {
         for warning in warnings.iter().filter_map(Value::as_str) {
             // Imported text belongs to the snapshot, even when it matches a translation key.
-            if args.input.is_some() {
+            if imported {
                 eprintln!("{warning}");
             } else {
                 eprintln!("{}", tr(warning));
@@ -238,6 +258,10 @@ fn run_queue_command(mut args: Args) -> Result<()> {
     // Only one-shot queue commands fall back to the demo on an empty profile.
     if !args.has_direct_connectors() && args.connected() && !providers::configured()? {
         args.demo = true;
+    }
+    // Keep piped output, JSON and the MCP protocol free of progress messages.
+    if args.connected() && !args.json && io::stderr().is_terminal() {
+        eprintln!("{}", tr("Atualizando a fila de revisão…"));
     }
     let snapshot = load(&args)?;
     let command = args.command.as_str();
