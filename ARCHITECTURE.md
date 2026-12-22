@@ -40,8 +40,10 @@ flowchart TD
   The service saves tokens to `credentials.json` in the local profile
   (file mode 0600, directory mode 0700). It never returns tokens to the
   browser or logs them. A token supplied in the terminal takes precedence.
-  PR content stays in memory. If a source fails, the UI shows a warning and
-  keeps the previous results visible.
+  PR content stays in memory. The server shares one refresh across tabs
+  and releases the session lock while it waits for providers. A partial
+  refresh publishes available results with a warning. A total failure
+  preserves the last queue. The offline dashboard runs WASM in a web worker.
 - **The CLI and dashboard** share local marks for connected queues. Marks
   are specific to the source, account, and PR. They do not affect Git.
   The local profile also stores custom instructions for reviews and explanations.

@@ -130,8 +130,10 @@ GitLab login, or your Bitbucket account UUID with or without braces.
 Keep token variables in your shell or secret manager. Never put them in URLs,
 pages, snapshots or the repository. The server listens only on `127.0.0.1`.
 
-If a source fails during refresh, the dashboard keeps the previous queue
-intact. On the first read, check the terminal for errors.
+You can browse the queue while providers respond. Cancelling stops the
+shared refresh for every tab in this session. If some providers fail,
+the dashboard shows the available results with a warning. If all fail,
+the previous queue stays visible. Select **Refresh** to retry.
 
 The hosted demo always uses fictional data. Use the local dashboard for
 connected accounts. Shared multi-user browser installations, self-managed

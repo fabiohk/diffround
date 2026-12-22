@@ -120,9 +120,10 @@ Para um teste público de GitLab, use seu login em `--viewer`; para
 Bitbucket, use o UUID da conta, com ou sem chaves. As variáveis de token
 pertencem ao terminal/gerenciador de segredos, nunca à URL, à página, ao
 snapshot ou ao repositório. O serviço escuta apenas `127.0.0.1`.
-Quando consulta mais de uma origem, uma falha mantém a última fila
-em vez de omitir silenciosamente o provedor. A primeira leitura mostra o
-erro. O botão **Atualizar** consulta as origens de novo.
+Você pode navegar pela fila enquanto aguarda os provedores. O cancelamento
+interrompe a atualização em todas as abas da sessão. Se alguns provedores
+falharem, o dashboard mostra os resultados disponíveis com um aviso. Se
+todos falharem, a fila anterior permanece. Use **Atualizar** para tentar de novo.
 
 **A demo hospedada continua fictícia.** O modo conectado está no dashboard
 local. Instalação multiusuário no navegador e suporte a GitLab self-managed,

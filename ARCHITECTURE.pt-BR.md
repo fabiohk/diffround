@@ -37,8 +37,11 @@ flowchart TD
   (device flow, só com o client ID público), é testado no provedor e gravado em
   `credentials.json` no perfil (0600, pasta 0700); ele nunca volta para o
   navegador nem vai para logs, e um token no terminal tem prioridade.
-  O conteúdo dos PRs não é gravado. Uma origem com erro não some
-  silenciosamente: a UI mantém a leitura anterior com aviso.
+  Os PRs ficam em memória. As abas compartilham uma atualização e o servidor
+  libera o bloqueio da sessão enquanto aguarda os provedores. Se parte deles
+  falhar, a fila mostra os resultados disponíveis com um aviso. Se todos
+  falharem, a fila anterior permanece. No modo offline, o dashboard executa
+  o WASM em um Web Worker.
 - **Dashboard e CLI**: as marcações da fila conectada são locais, compartilhadas
   com a CLI e separadas por origem, identidade e PR. Não são alterações no Git.
   Instruções de revisão/entendimento são configuráveis no perfil local.
