@@ -12,3 +12,6 @@ serde_json = {version="1",features=["preserve_order"]}
 url = "2"
 regex = "1"
 anyhow = "1"
+
+[dev-dependencies]
+ts-rs = { version = "12", features = ["no-serde-warnings"] }

@@ -1,6 +1,7 @@
 //! Validated snapshot data and review decisions shared by every client.
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 pub struct Snapshot {
     #[serde(default, rename = "asOf")]
@@ -9,6 +10,7 @@ pub struct Snapshot {
     pub prs: Vec<Change>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
@@ -39,6 +41,7 @@ pub struct Change {
     pub created_at: String,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
@@ -49,6 +52,7 @@ pub struct Review {
     pub commit: Option<String>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 pub struct Identity {
     pub provider: String,
@@ -57,6 +61,7 @@ pub struct Identity {
     pub host: String,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 pub struct ChangeSize {
     pub files: u64,
@@ -64,6 +69,7 @@ pub struct ChangeSize {
     pub deletions: u64,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 pub struct Release {
     pub complete: bool,
@@ -71,6 +77,7 @@ pub struct Release {
     pub outside: Vec<String>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Deserialize, Serialize)]
 pub struct ReleaseChange {
     pub number: u64,
@@ -78,6 +85,7 @@ pub struct ReleaseChange {
     pub covered: Option<bool>,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum ChangeState {
@@ -87,6 +95,7 @@ pub enum ChangeState {
     Unknown,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CiStatus {
@@ -96,6 +105,7 @@ pub enum CiStatus {
     Unknown,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MergeStatus {
@@ -106,6 +116,7 @@ pub enum MergeStatus {
     Unknown,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ActorType {
@@ -113,6 +124,7 @@ pub enum ActorType {
     Bot,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ReviewState {
@@ -123,6 +135,7 @@ pub enum ReviewState {
     Dismissed,
 }
 
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lane {
@@ -140,5 +153,23 @@ impl Lane {
             Self::Author => "author",
             Self::Other => "other",
         }
+    }
+}
+
+impl ActorType {
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        Self::deserialize(value).ok()
+    }
+}
+
+impl ReviewState {
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        Self::deserialize(value).ok()
+    }
+}
+
+impl Lane {
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        Self::deserialize(value).ok()
     }
 }

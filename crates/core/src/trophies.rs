@@ -1,5 +1,6 @@
 //! Trophy history shared by the CLI and browser. The caller supplies both the
 //! UTC instant for elapsed time and the local date for weekday streaks.
+use crate::{Lane, ReviewState};
 use chrono::{DateTime, Datelike, Days, Duration, NaiveDate, SecondsFormat, Utc, Weekday};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -239,7 +240,9 @@ fn observe_queue(state: &mut Value, rows: &[Value], taken: Option<&Value>, now: 
             }
         }
 
-        if row["last"]["state"] == "APPROVED" && row["own"] != true {
+        if ReviewState::from_json(&row["last"]["state"]) == Some(ReviewState::Approved)
+            && row["own"] != true
+        {
             state["approved"]
                 .as_array_mut()
                 .unwrap()
@@ -251,8 +254,8 @@ fn observe_queue(state: &mut Value, rows: &[Value], taken: Option<&Value>, now: 
 
 fn record_take(state: &mut Value, row: &Value, at: DateTime<Utc>, day: NaiveDate, now: &Value) {
     let first_seen = timestamp(&state["seen"][review_round(row)]);
-    let quick =
-        row["lane"] == "again" && first_seen.is_some_and(|first| at - first <= Duration::hours(1));
+    let quick = Lane::from_json(&row["lane"]) == Some(Lane::Again)
+        && first_seen.is_some_and(|first| at - first <= Duration::hours(1));
     let take = json!({
         "at": now,
         "key": row["key"],

@@ -3,7 +3,7 @@ use crate::{Args, providers::directory};
 use anyhow::{Context, Result, ensure};
 pub use diffround_core::agents::{launch, with_prompts};
 use diffround_core::{
-    Snapshot,
+    Lane, Snapshot,
     i18n::{language, tr},
 };
 use regex::Regex;
@@ -114,10 +114,10 @@ fn commits_after_review(row: &Value) -> Value {
 }
 
 pub fn context(snapshot: &Snapshot, row: &Value, source: &str) -> Value {
-    let label = match row["lane"].as_str() {
-        Some("again") => "Voltou pra mim",
-        Some("first") => "Sem primeira revisão",
-        Some("author") => "Esperando o autor",
+    let label = match Lane::from_json(&row["lane"]) {
+        Some(Lane::Again) => "Voltou pra mim",
+        Some(Lane::First) => "Sem primeira revisão",
+        Some(Lane::Author) => "Esperando o autor",
         _ => "Fora da fila",
     };
     let last = &row["last"];
@@ -210,7 +210,7 @@ pub fn select_review<'a>(rows: &'a [Value], target: &str) -> Result<&'a Value, L
         return rows
             .iter()
             .filter(|row| row["section"] == "now" && row["yours"] != true)
-            .min_by_key(|row| row["lane"] != "again")
+            .min_by_key(|row| Lane::from_json(&row["lane"]) != Some(Lane::Again))
             .ok_or(LookupError::Missing);
     }
 

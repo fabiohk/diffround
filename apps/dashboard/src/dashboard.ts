@@ -1,36 +1,13 @@
+import type { LastReview, WorkspaceRow, ReleaseChange } from '../generated/queue';
+
 // The local server and the offline engine share this view of the queue.
 export type Action = 'take' | 'return' | 'hide' | 'restore';
 
-export interface Row {
-  key: string;
-  identity: { provider: string };
-  instance: string;
-  repo: string;
-  number: number;
-  title: string;
-  stack: string;
-  author: string;
-  authorLabel?: string;
-  viewer: string;
-  head: string;
-  webUrl?: string;
-
-  section: string;
-  group: string;
-  lane: string;
-  reason: string;
-  step?: { text: string };
-  hidden: boolean;
-  taken: boolean;
-  pending: boolean;
-  yours: boolean;
-
-  ci: string;
-  age?: number;
-  churn?: number;
-  size?: { files: number; additions: number; deletions: number };
-  releaseChecklist?: { covered: unknown[]; warnings: string[]; total: number };
-}
+// Complete history with no review omits both fields. Unknown history sends null.
+export type Row = WorkspaceRow &
+  (LastReview | { last?: never; seenHead?: never }) & {
+    releaseChecklist: { covered: ReleaseChange[]; warnings: string[]; total: number } | null;
+  };
 
 export interface Prompts {
   review: string;
@@ -59,6 +36,7 @@ export interface Payload {
   refreshing?: boolean;
   partial?: boolean;
   syncFailed?: boolean;
+  syncError?: { code: string; error: string } | null;
   rows: Row[];
   mode: (typeof modes)[keyof typeof modes];
   prompts?: Prompts;
