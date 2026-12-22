@@ -22,8 +22,8 @@
   } from './dashboard';
   import { OfflineQueue } from './offline';
   import { defaultFilters, filterQueue, nextReview } from './queue';
+  import { QueueSync } from './sync.svelte';
 
-  const REFRESH_INTERVAL_MS = 2 * 60 * 1000;
   const menu = {
     trophies: 'Troféus',
     source: 'Fonte de dados',
@@ -46,14 +46,8 @@
   let sheet = $state<Sheet>('source');
   let theme = $state(preference('theme', 'system'));
   let autoRefresh = $state(preference('auto-refresh', 'on') === 'on');
-  // Provider reads run independently from changes to the displayed queue.
-  let sync = $state<'loading' | 'refreshing' | 'cancelling' | 'idle'>(native ? 'loading' : 'idle');
-  let syncFailed = $state(false);
-  let partial = $state(false);
-  let revision = -1;
-  let syncRequest: AbortController | undefined;
-  let pollTimer: ReturnType<typeof setTimeout> | undefined;
-
+  const sync = new QueueSync(displayQueue);
+  let canCancel = $derived(sync.state === 'refreshing' || sync.state === 'cancelling');
   let mutation = $state<'load' | 'mark' | 'import' | 'demo' | null>(null);
   let saving = $state(false);
   let exporting = $state(false);
@@ -124,57 +118,11 @@
     return () => darkMode.removeEventListener('change', applyTheme);
   });
 
-  function updateQueue(payload: Payload) {
-    // A slow refresh may arrive after a newer mark, import or cancellation.
-    if (payload.revision !== undefined) {
-      if (payload.revision < revision) return false;
-      revision = payload.revision;
-    }
+  function displayQueue(payload: Payload) {
     allRows = payload.rows;
     mode = payload.mode;
-    if (payload.prompts && revision >= promptRevision) prompts = payload.prompts;
+    if (payload.prompts && sync.revision >= promptRevision) prompts = payload.prompts;
     if (payload.trophies) trophies = payload.trophies.trophies;
-    partial = !!payload.partial;
-    syncFailed = !!payload.syncFailed;
-    return true;
-  }
-
-  function stopPolling() {
-    clearTimeout(pollTimer);
-    syncRequest?.abort();
-    syncRequest = undefined;
-    sync = 'idle';
-  }
-
-  async function synchronize(endpoint: 'rows' | 'refresh' | 'cancel-refresh', pollDelay = 60) {
-    if (endpoint === 'refresh' && sync !== 'idle') return;
-    clearTimeout(pollTimer);
-    syncRequest?.abort();
-    const controller = new AbortController();
-    syncRequest = controller;
-    if (endpoint === 'refresh') sync = 'refreshing';
-    if (endpoint === 'cancel-refresh') sync = 'cancelling';
-
-    try {
-      const body = endpoint === 'rows' ? undefined : {};
-      const payload = await request(endpoint, body, controller.signal);
-      if (controller.signal.aborted) return;
-      const applied = updateQueue(payload);
-      // Startup refresh runs on the server before the browser connects. Poll
-      // until it finishes, without starting another provider request.
-      if (!applied || payload.refreshing) {
-        sync = 'refreshing';
-        // Check quickly at startup, then back off for slower providers.
-        const nextDelay = Math.min(pollDelay * 2, 1000);
-        pollTimer = setTimeout(() => void synchronize('rows', nextDelay), pollDelay);
-      } else {
-        sync = 'idle';
-      }
-    } catch {
-      if (controller.signal.aborted) return;
-      sync = 'idle';
-      syncFailed = true;
-    }
   }
 
   onMount(() => {
@@ -182,15 +130,9 @@
       void changeQueue('load', () => offline.rows());
       return;
     }
-    void synchronize('rows');
-    const timer = setInterval(() => {
-      if (autoRefresh && isConnected && !document.hidden && !dialog.open && !mutation)
-        void synchronize('refresh');
-    }, REFRESH_INTERVAL_MS);
-    return () => {
-      clearInterval(timer);
-      stopPolling();
-    };
+    return sync.start(
+      () => autoRefresh && isConnected && !document.hidden && !dialog.open && !mutation,
+    );
   });
 
   // Serialize changes to the same snapshot. Browsing, filtering, agent
@@ -201,9 +143,9 @@
     error = '';
     try {
       const payload = await action();
-      if (!updateQueue(payload)) return;
+      if (!sync.apply(payload)) return;
       if (kind === 'import') {
-        stopPolling();
+        sync.stop();
         resetQueueView();
       }
     } catch {
@@ -261,7 +203,7 @@
         // A prompt save returns no rows. Keep its revision separate so a mark
         // already in flight can still update the queue without undoing the save.
         const saved = await request<Prompts & { revision: number }>('prompts', promptDraft);
-        if (saved.revision >= revision) {
+        if (saved.revision >= sync.revision) {
           prompts = { review: saved.review, explain: saved.explain };
           promptRevision = saved.revision;
         }
@@ -388,34 +330,32 @@
           {@render icon('refresh')}
           {label('Simular novo commit')}
         </button>
-      {:else if native && (sync === 'refreshing' || sync === 'cancelling')}
-        <button
-          id="cancel-refresh"
-          class="quiet"
-          disabled={sync === 'cancelling'}
-          onclick={() => synchronize('cancel-refresh')}
-        >
-          {label('Cancelar atualização')}
-        </button>
       {:else if native}
+        <!-- Keep focus on one button as its action changes. -->
         <button
-          id="refresh"
+          id={canCancel ? 'cancel-refresh' : 'refresh'}
           class="quiet"
-          disabled={sync === 'loading' || mutation === 'import'}
-          onclick={() => synchronize('refresh')}
+          disabled={sync.state === 'loading' || (!canCancel && mutation === 'import')}
+          aria-disabled={sync.state === 'cancelling' ? true : undefined}
+          onclick={() => sync.toggleRefresh()}
         >
-          {@render icon('refresh')}
-          {label('Atualizar')}
+          {#if canCancel}
+            {label('Cancelar atualização')}
+          {:else}
+            {@render icon('refresh')}
+            {label('Atualizar')}
+          {/if}
         </button>
       {/if}
     </header>
     <div role="status" class="sync-status">
       {#if mutation === 'import'}{label('Abrindo snapshot…')}
-      {:else if mutation === 'load' || sync === 'loading'}{label('Carregando…')}
-      {:else if sync === 'refreshing'}{label('Atualizando a fila…')}
-      {:else if sync === 'cancelling'}{label('Cancelando atualização…')}
-      {:else if syncFailed}{label('Não foi possível atualizar a fila. Tente novamente.')}
-      {:else if partial}{label(
+      {:else if mutation === 'load' || sync.state === 'loading'}{label('Carregando…')}
+      {:else if sync.state === 'refreshing'}{label('Atualizando a fila…')}
+      {:else if sync.state === 'cancelling'}{label('Cancelando atualização…')}
+      {:else if sync.failed}{sync.message ??
+          label('Não foi possível atualizar a fila. Tente novamente.')}
+      {:else if sync.partial}{label(
           'Algumas origens não responderam. A fila mostra apenas as disponíveis.',
         )}
       {/if}
@@ -486,7 +426,7 @@
         </div>
         <div id="feed">
           <QueueGroups {view} rows={visible} selectedKey={current?.key} onselect={select} />
-          {#if !visible.length && (allRows.length || (sync === 'idle' && !mutation))}<p
+          {#if !visible.length && (allRows.length || (sync.state === 'idle' && !mutation))}<p
               role="status"
             >
               {label('Nenhuma mudança encontrada.')}
