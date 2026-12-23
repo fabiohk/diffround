@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="460" viewBox="0 0 360 460">
+  <rect width="360" height="460" fill="#101923" rx="16"/>
+  <g fill="none" stroke="#81d6c9" stroke-width="2" stroke-linejoin="round">
+    <path d="M98 96v14h164V96 M180 110v15m-5-5 5 5 5-5"/>
+    <path d="M180 174v24m-5-5 5 5 5-5"/>
+    <path d="M180 262v15H119v16m-5-5 5 5 5-5 M180 277h112v16m-5-5 5 5 5-5"/>
+    <path d="M119 353v25m-5-5 5 5 5-5"/>
+  </g>
+  <g text-anchor="middle" font-family="Arial, sans-serif" font-size="15" fill="#f0f6fc">
+    <rect x="12" y="14" width="172" height="82" rx="9" fill="#203349"/>
+    <text x="98" y="39" font-weight="700">Somente leitura</text>
+    <text x="98" y="60" font-weight="400">GitHub · GitLab</text>
+    <text x="98" y="81" font-weight="400">Bitbucket Cloud</text>
+    <rect x="194" y="14" width="154" height="82" rx="9" fill="#203349"/>
+    <text x="271" y="49.5" font-weight="700">Dados locais</text>
+    <text x="271" y="70.5" font-weight="400">Demo ou arquivo</text>
+    <rect x="12" y="130" width="336" height="44" rx="9" fill="#203349"/>
+    <text x="180" y="157" font-weight="700">Modelo comum de PRs e MRs</text>
+    <rect x="12" y="203" width="336" height="59" rx="9" fill="#144640"/>
+    <text x="180" y="227" font-weight="700">Motor em Rust</text>
+    <text x="180" y="248" font-weight="400">Quem precisa agir e por quê?</text>
+    <rect x="12" y="298" width="214" height="55" rx="9" fill="#203349"/>
+    <text x="119" y="330.5" font-weight="700">CLI ou dashboard local</text>
+    <rect x="236" y="298" width="112" height="55" rx="9" fill="#203349"/>
+    <text x="292" y="320" font-weight="700">MCP opcional</text>
+    <text x="292" y="341" font-weight="400">stdio</text>
+    <rect x="12" y="383" width="214" height="63" rx="9" fill="#144640"/>
+    <text x="119" y="409" font-weight="700">Para o agente</text>
+    <text x="119" y="430" font-weight="400">Prompt ou contexto JSON</text>
+  </g>
+</svg>

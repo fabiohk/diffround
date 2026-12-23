@@ -5,21 +5,7 @@
 O local conectado não exige importação. Uma mesma CLI abre o dashboard local
 ou imprime a fila no terminal. O processo Rust gerencia as credenciais locais.
 
-```mermaid
-flowchart TD
-    GH["GitHub.com"] --> Adapter
-    GL["GitLab.com"] --> Adapter
-    BB["Bitbucket Cloud"] --> Adapter
-    Adapter["Adaptadores locais: somente leitura"] --> Contract["Modelo comum de PR/MR"]
-    File["Demo / arquivo opcional"] --> Contract
-    Contract --> Engine["Motor: quem precisa agir e por quê"]
-    Engine --> CLI["CLI"]
-    Engine --> Dashboard["Dashboard local"]
-    Engine --> MCP["MCP opcional (stdio)"]
-    State["Perfil no disco: repos, tokens salvos, marcas e prompts"] --- Engine
-    CLI --> Handoff["Instrução / JSON de contexto"]
-    Dashboard --> Handoff
-```
+![Provedores, demo e arquivos usam o mesmo modelo. O Rust decide de quem é a vez para a CLI, o dashboard e o servidor MCP opcional.](docs/diagrams/architecture.pt-BR.png)
 
 - **Adaptador** em `crates/cli/src/providers/`. A escolha do provedor e dos
   repositórios é validada no comando connect, não por um proxy aberto no

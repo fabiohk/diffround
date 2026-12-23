@@ -6,21 +6,7 @@ The same Rust executable reads from configured providers, manages credentials
 locally, and displays the queue in the terminal or the local dashboard.
 Connected accounts need no import step.
 
-```mermaid
-flowchart TD
-    GH["GitHub.com"] --> Adapter
-    GL["GitLab.com"] --> Adapter
-    BB["Bitbucket Cloud"] --> Adapter
-    Adapter["Read-only local adapters"] --> Contract["Shared PR/MR model"]
-    File["Demo or optional file"] --> Contract
-    Contract --> Engine["Engine decides whose turn it is and why"]
-    Engine --> CLI["CLI"]
-    Engine --> Dashboard["Local dashboard"]
-    Engine --> MCP["Optional MCP over stdio"]
-    State["Local profile with repositories, saved tokens, marks and prompts"] --- Engine
-    CLI --> Handoff["Prompt or JSON context"]
-    Dashboard --> Handoff
-```
+![Provider data, demos and files share a review model. Rust determines whose turn it is for the CLI, dashboard and optional MCP server.](docs/diagrams/architecture.png)
 
 - **Provider adapters** live in `crates/cli/src/providers/`. The `connect` command
   validates the provider and repositories. Adapters only read from specific
