@@ -47,3 +47,27 @@ jobs:
             echo "::error file=docs/demo::The CLI demos are out of date. Run pnpm run demo:cli and commit the result."
             exit 1
           }
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test CLI without dashboard assets
+        run: cargo test --locked --workspace --no-default-features
+      # The Windows runner only has English. Adding pt-BR takes over 20 minutes.
+      - name: CLI follows the system language
+        shell: bash
+        run: |
+          unset DIFFROUND_LANG LC_ALL LC_MESSAGES LANG
+          target/debug/diffround --help | grep -F "Your review queue"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            defaults write -g AppleLanguages -array pt-BR
+            target/debug/diffround --help | grep -F "Sua fila de revisão"
+          fi

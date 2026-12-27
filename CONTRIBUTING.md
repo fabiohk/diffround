@@ -82,7 +82,7 @@ Rebuild the dashboard after changing a shared catalog.
 ## CI checks
 
 - **CI** checks both Rust builds, the Svelte interface, the static site,
-  and the CLI images.
+  and the CLI images. It also tests the CLI on Windows and macOS.
 - **Demos** regenerates `docs/demo/dashboard*` using Playwright and ffmpeg.
   On `main`, it commits the results automatically. It also runs
   `scripts/layout-check.ts` to open each view and dialog at widths from

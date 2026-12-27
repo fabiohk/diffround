@@ -20,19 +20,27 @@ pub fn locale(value: &str) -> &'static str {
     }
 }
 
-pub fn init(explicit: Option<&str>) {
-    LANGUAGE.get_or_init(|| {
-        explicit
-            .map(locale)
-            .or_else(|| {
-                ["DIFFROUND_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
-                    .into_iter()
-                    .filter_map(|name| std::env::var(name).ok())
-                    .find(|s| !s.trim().is_empty())
-                    .map(|s| locale(s.trim()))
-            })
-            .unwrap_or("en")
-    });
+/// Explicit choice, then environment, then system setting, then English.
+fn choose(
+    explicit: Option<&str>,
+    env: impl Fn(&str) -> Option<String>,
+    system: impl FnOnce() -> Option<String>,
+) -> &'static str {
+    explicit
+        .map(str::to_owned)
+        .or_else(|| {
+            ["DIFFROUND_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
+                .into_iter()
+                .filter_map(env)
+                .find(|s| !s.trim().is_empty())
+        })
+        .or_else(system)
+        .map_or("en", |s| locale(s.trim()))
+}
+
+/// Sets the language once. `system` only runs when no option or variable defines it.
+pub fn init(explicit: Option<&str>, system: impl FnOnce() -> Option<String>) {
+    LANGUAGE.get_or_init(|| choose(explicit, |name| std::env::var(name).ok(), system));
 }
 
 pub fn language() -> &'static str {
@@ -134,6 +142,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn system_language_is_the_last_resort() {
+        let pt = || Some("pt-BR".to_owned());
+        let unused = || panic!("the system language should not be read");
+        let env = |name: &'static str, value: &'static str| {
+            move |key: &str| (key == name).then(|| value.to_owned())
+        };
+        let unset = |_: &str| None;
+        assert_eq!(choose(Some("en"), env("LANG", "pt_BR"), unused), "en");
+        assert_eq!(choose(None, env("DIFFROUND_LANG", "en"), unused), "en");
+        assert_eq!(choose(None, env("LANG", "C.UTF-8"), unused), "en");
+        assert_eq!(choose(None, env("LANG", " "), pt), "pt-BR");
+        assert_eq!(choose(None, unset, pt), "pt-BR");
+        assert_eq!(choose(None, unset, || Some("fr-FR".to_owned())), "en");
+        assert_eq!(choose(None, unset, || None), "en");
     }
 
     #[test]

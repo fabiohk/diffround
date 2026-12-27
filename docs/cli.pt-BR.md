@@ -30,6 +30,13 @@ diffround inbox now --demo --lang pt-BR
 DIFFROUND_LANG=en diffround brief next --demo
 ```
 
+No PowerShell, defina a variável antes do comando. Ela vale até o fim da sessão.
+
+```powershell
+$env:DIFFROUND_LANG = "en"
+diffround brief next --demo
+```
+
 A versão padrão inclui o dashboard. Use `diffround serve` para imprimir
 o endereço local, `diffround serve --open` para abrir o navegador ou
 `diffround serve --port 8080` para escolher a porta. O comando `start`

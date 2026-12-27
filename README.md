@@ -35,6 +35,14 @@ diffround inbox now --demo --lang en
 DIFFROUND_LANG=pt-BR diffround inbox now --demo
 ```
 
+In PowerShell, set the variable before running the command. It applies to the
+rest of that session.
+
+```powershell
+$env:DIFFROUND_LANG = "pt-BR"
+diffround inbox now --demo
+```
+
 In the dashboard, use **Language** to choose **EN** or **PT-BR**. Your browser
 remembers your choice. PR titles and other repository data keep their original
 language.
@@ -44,8 +52,8 @@ language.
 The [v0.9.0 release](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
 has packages with the CLI and dashboard in one executable. The commands below
 download a package, check its SHA-256, and extract it into the current folder.
-They change `PATH` only for the current terminal. To keep `diffround`
-available, add the extracted folder to your `PATH`.
+If every step works, they add it to `PATH` for the current terminal only. To
+keep `diffround` available, add the extracted folder to your `PATH`.
 
 **Windows (x86_64, PowerShell)**
 
@@ -53,10 +61,13 @@ available, add the extracted folder to your `PATH`.
 $name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
 $url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
 curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
-$expected = (Get-Content "$name.tar.gz.sha256").Split(" ")[0]
-if ((Get-FileHash "$name.tar.gz").Hash -eq $expected) { tar -xzf "$name.tar.gz" } else { Write-Error "SHA-256 mismatch" }
-$env:Path = "$PWD\$name;$env:Path"
-diffround --version
+if ($? -and (Get-FileHash "$name.tar.gz").Hash -eq (Get-Content "$name.tar.gz.sha256").Split(" ")[0]) {
+  tar -xzf "$name.tar.gz"
+  if ($?) {
+    & "$PWD\$name\diffround.exe" --version
+    if ($?) { $env:Path = "$PWD\$name;$env:Path" }
+  }
+} else { Write-Error "Download or SHA-256 check failed" }
 ```
 
 **macOS**
@@ -67,10 +78,11 @@ with `x86_64` in the first line.
 ```sh
 name="diffround-v0.9.0-aarch64-apple-darwin"
 url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
-curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
-shasum -a 256 -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
-export PATH="$PWD/$name:$PATH"
-diffround --version
+curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
+  shasum -a 256 -c "$name.tar.gz.sha256" &&
+  tar -xzf "$name.tar.gz" &&
+  "$PWD/$name/diffround" --version &&
+  export PATH="$PWD/$name:$PATH"
 ```
 
 **Linux (x86_64 and ARM64)**
@@ -81,10 +93,11 @@ On older distributions, [install from source](#install-from-source).
 ```sh
 name="diffround-v0.9.0-$(uname -m)-unknown-linux-gnu"
 url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
-curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
-sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
-export PATH="$PWD/$name:$PATH"
-diffround --version
+curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
+  sha256sum -c "$name.tar.gz.sha256" &&
+  tar -xzf "$name.tar.gz" &&
+  "$PWD/$name/diffround" --version &&
+  export PATH="$PWD/$name:$PATH"
 ```
 
 The executables have no Windows code signature or Apple notarization. Your
