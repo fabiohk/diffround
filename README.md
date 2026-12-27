@@ -49,7 +49,7 @@ language.
 
 ## Install a prebuilt package
 
-The [v0.9.0 release](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
+The [v0.9.1 release](https://github.com/fabiohk/diffround/releases/tag/v0.9.1)
 has packages with the CLI and dashboard in one executable. The commands below
 download a package, check its SHA-256, and extract it into the current folder.
 If every step works, they add it to `PATH` for the current terminal only. To
@@ -58,8 +58,8 @@ keep `diffround` available, add the extracted folder to your `PATH`.
 **Windows (x86_64, PowerShell)**
 
 ```powershell
-$name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
-$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+$name = "diffround-v0.9.1-x86_64-pc-windows-msvc"
+$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
 if ($? -and (Get-FileHash "$name.tar.gz").Hash -eq (Get-Content "$name.tar.gz.sha256").Split(" ")[0]) {
   tar -xzf "$name.tar.gz"
@@ -76,8 +76,8 @@ These commands are for Apple Silicon. On an Intel Mac, replace `aarch64`
 with `x86_64` in the first line.
 
 ```sh
-name="diffround-v0.9.0-aarch64-apple-darwin"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+name="diffround-v0.9.1-aarch64-apple-darwin"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   shasum -a 256 -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
@@ -91,8 +91,8 @@ The packages require glibc 2.39 or later and OpenSSL 3, as in Ubuntu 24.04.
 On older distributions, [install from source](#install-from-source).
 
 ```sh
-name="diffround-v0.9.0-$(uname -m)-unknown-linux-gnu"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+name="diffround-v0.9.1-$(uname -m)-unknown-linux-gnu"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   sha256sum -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
