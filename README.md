@@ -52,8 +52,8 @@ language.
 The [v0.9.0 release](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
 has packages with the CLI and dashboard in one executable. The commands below
 download a package, check its SHA-256, and extract it into the current folder.
-If every step works, they add it to `PATH` for the current terminal only. To keep `diffround`
-available, add the extracted folder to your `PATH`.
+If every step works, they add it to `PATH` for the current terminal only. To
+keep `diffround` available, add the extracted folder to your `PATH`.
 
 **Windows (x86_64, PowerShell)**
 
