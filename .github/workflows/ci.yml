@@ -71,26 +71,3 @@ jobs:
             defaults write -g AppleLanguages -array pt-BR
             target/debug/diffround --help | grep -F "Sua fila de revisão"
           fi
-
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-15, macos-15-intel, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - if: runner.os == 'Windows'
-        shell: powershell
-        run: .github/probe/check.ps1
-      - if: runner.os == 'Windows' && !cancelled()
-        shell: pwsh
-        run: .github/probe/check.ps1
-      - if: matrix.os == 'macos-15-intel'
-        run: sed -i '' '/^name=/s/aarch64-apple/x86_64-apple/' README.md README.pt-BR.md
-      - if: runner.os == 'macOS'
-        run: bash .github/probe/check.sh macOS zsh
-      - if: runner.os == 'Linux'
-        run: bash .github/probe/check.sh Linux bash
