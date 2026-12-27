@@ -47,3 +47,35 @@ jobs:
             echo "::error file=docs/demo::The CLI demos are out of date. Run pnpm run demo:cli and commit the result."
             exit 1
           }
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test CLI without dashboard assets
+        run: cargo test --locked --workspace --no-default-features
+      - name: CLI follows the Windows display language
+        if: runner.os == 'Windows'
+        run: |
+          Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
+          $exe = "target/debug/diffround.exe"
+          Get-ItemProperty "HKCU:\Control Panel\Desktop" | Select-Object PreferredUILanguages*
+          Get-WinUserLanguageList
+          & $exe inbox now --demo
+          Set-ItemProperty "HKCU:\Control Panel\Desktop" PreferredUILanguages -Type MultiString -Value pt-BR
+          & $exe inbox now --demo
+      - name: CLI follows the macOS language
+        if: runner.os == 'macOS'
+        run: |
+          unset DIFFROUND_LANG LC_ALL LC_MESSAGES LANG
+          defaults read -g AppleLanguages
+          target/debug/diffround inbox now --demo
+          defaults write -g AppleLanguages -array pt-BR
+          target/debug/diffround inbox now --demo

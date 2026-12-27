@@ -15,6 +15,7 @@ mod output;
 mod providers;
 #[cfg(feature = "dashboard")]
 mod server;
+mod system_language;
 #[cfg(feature = "dashboard")]
 mod terminal;
 mod watch;
@@ -312,7 +313,7 @@ fn main() {
     );
     let matches = command.clone().get_matches();
     let args = Args::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
-    i18n::init(args.lang.as_deref());
+    i18n::init(args.lang.as_deref(), system_language::detect);
     if matches.get_flag("help") {
         println!("{}", render_help(command));
         return;

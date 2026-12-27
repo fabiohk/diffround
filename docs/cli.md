@@ -30,6 +30,14 @@ diffround inbox now --demo --lang pt-BR
 DIFFROUND_LANG=en diffround brief next --demo
 ```
 
+In PowerShell, set the variable before running the command. It applies to the
+rest of that session.
+
+```powershell
+$env:DIFFROUND_LANG = "en"
+diffround brief next --demo
+```
+
 The standard build includes the dashboard. Run `diffround serve` to print the
 local URL, `diffround serve --open` to open a browser or `diffround serve --port 8080`
 to choose a port. The `start` command also opens your browser. The CLI can read

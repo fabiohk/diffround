@@ -34,6 +34,14 @@ diffround inbox now --demo --lang en
 DIFFROUND_LANG=pt-BR diffround inbox now --demo
 ```
 
+In PowerShell, set the variable before running the command. It applies to the
+rest of that session.
+
+```powershell
+$env:DIFFROUND_LANG = "pt-BR"
+diffround inbox now --demo
+```
+
 In the dashboard, use **Language** to choose **EN** or **PT-BR**. Your browser
 remembers your choice. PR titles and other repository data keep their original
 language.
