@@ -66,11 +66,27 @@ jobs:
         run: |
           Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
           $exe = "target/debug/diffround.exe"
-          Get-ItemProperty "HKCU:\Control Panel\Desktop" | Select-Object PreferredUILanguages*
-          Get-WinUserLanguageList
-          & $exe inbox now --demo
-          Set-ItemProperty "HKCU:\Control Panel\Desktop" PreferredUILanguages -Type MultiString -Value pt-BR
-          & $exe inbox now --demo
+          $desktop = "HKCU:\Control Panel\Desktop"
+          $policy = "HKCU:\Software\Policies\Microsoft\Control Panel\Desktop"
+          function Probe($name) {
+            "== $name | " + (& $exe inbox now --demo | Select-Object -First 1)
+            pwsh -NoProfile -Command '(Get-UICulture).Name'
+          }
+          Probe start
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy PreferredUILanguages -Type MultiString -Value pt-BR
+          Probe policy
+          Remove-ItemProperty $policy PreferredUILanguages
+          Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value pt-BR
+          Probe registry
+          $time = Measure-Command { Install-Language pt-BR | Out-Default }
+          "install: $($time.TotalSeconds)s"
+          Probe installed
+          Remove-ItemProperty $desktop PreferredUILanguages
+          Probe installed-only
+          Set-WinUILanguageOverride -Language pt-BR
+          Get-ItemProperty $desktop | Select-Object PreferredUILanguages*
+          Probe override
       - name: CLI follows the macOS language
         if: runner.os == 'macOS'
         run: |
