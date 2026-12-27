@@ -66,27 +66,11 @@ jobs:
         run: |
           Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
           $exe = "target/debug/diffround.exe"
-          $desktop = "HKCU:\Control Panel\Desktop"
-          $policy = "HKCU:\Software\Policies\Microsoft\Control Panel\Desktop"
-          function Probe($name) {
-            "== $name | " + (& $exe inbox now --demo | Select-Object -First 1)
-            pwsh -NoProfile -Command '(Get-UICulture).Name'
-          }
-          Probe start
-          New-Item $policy -Force | Out-Null
-          Set-ItemProperty $policy PreferredUILanguages -Type MultiString -Value pt-BR
-          Probe policy
-          Remove-ItemProperty $policy PreferredUILanguages
-          Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value pt-BR
-          Probe registry
-          $time = Measure-Command { Install-Language pt-BR | Out-Default }
-          "install: $($time.TotalSeconds)s"
-          Probe installed
-          Remove-ItemProperty $desktop PreferredUILanguages
-          Probe installed-only
-          Set-WinUILanguageOverride -Language pt-BR
-          Get-ItemProperty $desktop | Select-Object PreferredUILanguages*
-          Probe override
+          Get-ItemProperty "HKCU:\Control Panel\Desktop" | Select-Object PreferredUILanguages*
+          Get-WinUserLanguageList
+          & $exe inbox now --demo
+          Set-ItemProperty "HKCU:\Control Panel\Desktop" PreferredUILanguages -Type MultiString -Value pt-BR
+          & $exe inbox now --demo
       - name: CLI follows the macOS language
         if: runner.os == 'macOS'
         run: |
@@ -95,3 +79,39 @@ jobs:
           target/debug/diffround inbox now --demo
           defaults write -g AppleLanguages -array pt-BR
           target/debug/diffround inbox now --demo
+
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [registered, installed]
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo build --locked -p diffround --no-default-features
+      - run: |
+          Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
+          $desktop = "HKCU:\Control Panel\Desktop"
+          $mui = "HKLM:\SYSTEM\CurrentControlSet\Control\MUI\UILanguages"
+          function Probe($name) {
+            "== $name | " + (& target/debug/diffround.exe inbox now --demo | Select-Object -First 1)
+            pwsh -NoProfile -Command '(Get-UICulture).Name'
+          }
+          Get-ChildItem $mui | Out-String
+          Probe start
+          if ("${{ matrix.method }}" -eq "registered") {
+            Copy-Item "$mui\en-US" "$mui\pt-BR" -Recurse
+            Set-ItemProperty "$mui\pt-BR" LCID -Type DWord -Value 0x416
+          } else {
+            $time = Measure-Command { Install-Language pt-BR | Out-Default }
+            "install: $($time.TotalSeconds)s"
+          }
+          Get-ChildItem $mui | Out-String
+          Probe available
+          Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value pt-BR
+          Probe selected
+          Set-WinUILanguageOverride -Language pt-BR
+          Probe override
