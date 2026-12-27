@@ -48,7 +48,7 @@ permanecem no idioma original.
 
 ## Instalar o pacote pronto
 
-A [versão v0.9.0](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
+A [versão v0.9.1](https://github.com/fabiohk/diffround/releases/tag/v0.9.1)
 tem pacotes com CLI e dashboard em um executável. Os comandos abaixo baixam o
 pacote, conferem o SHA-256 e extraem os arquivos na pasta atual. Se tudo
 der certo, alteram o `PATH` só no terminal aberto. Para manter o `diffround`
@@ -57,8 +57,8 @@ disponível, adicione a pasta extraída ao seu `PATH`.
 **Windows (x86_64, PowerShell)**
 
 ```powershell
-$name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
-$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+$name = "diffround-v0.9.1-x86_64-pc-windows-msvc"
+$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
 if ($? -and (Get-FileHash "$name.tar.gz").Hash -eq (Get-Content "$name.tar.gz.sha256").Split(" ")[0]) {
   tar -xzf "$name.tar.gz"
@@ -75,8 +75,8 @@ Estes comandos são para Apple Silicon. Em um Mac com Intel, troque `aarch64`
 por `x86_64` na primeira linha.
 
 ```sh
-name="diffround-v0.9.0-aarch64-apple-darwin"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+name="diffround-v0.9.1-aarch64-apple-darwin"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   shasum -a 256 -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
@@ -90,8 +90,8 @@ Os pacotes exigem glibc 2.39 ou mais recente e OpenSSL 3, como no Ubuntu 24.04.
 Em distribuições mais antigas, [instale a partir do código](#instalar-a-partir-do-código).
 
 ```sh
-name="diffround-v0.9.0-$(uname -m)-unknown-linux-gnu"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+name="diffround-v0.9.1-$(uname -m)-unknown-linux-gnu"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   sha256sum -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
