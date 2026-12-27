@@ -61,57 +61,13 @@ jobs:
           persist-credentials: false
       - name: Test CLI without dashboard assets
         run: cargo test --locked --workspace --no-default-features
-      - name: CLI follows the Windows display language
-        if: runner.os == 'Windows'
-        run: |
-          Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
-          $exe = "target/debug/diffround.exe"
-          Get-ItemProperty "HKCU:\Control Panel\Desktop" | Select-Object PreferredUILanguages*
-          Get-WinUserLanguageList
-          & $exe inbox now --demo
-          Set-ItemProperty "HKCU:\Control Panel\Desktop" PreferredUILanguages -Type MultiString -Value pt-BR
-          & $exe inbox now --demo
-      - name: CLI follows the macOS language
-        if: runner.os == 'macOS'
+      # The Windows runner only has English. Adding pt-BR takes over 20 minutes.
+      - name: CLI follows the system language
+        shell: bash
         run: |
           unset DIFFROUND_LANG LC_ALL LC_MESSAGES LANG
-          defaults read -g AppleLanguages
-          target/debug/diffround inbox now --demo
-          defaults write -g AppleLanguages -array pt-BR
-          target/debug/diffround inbox now --demo
-
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        method: [registered, installed]
-    runs-on: windows-latest
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: cargo build --locked -p diffround --no-default-features
-      - run: |
-          Remove-Item Env:DIFFROUND_LANG, Env:LC_ALL, Env:LC_MESSAGES, Env:LANG -ErrorAction Ignore
-          $desktop = "HKCU:\Control Panel\Desktop"
-          $mui = "HKLM:\SYSTEM\CurrentControlSet\Control\MUI\UILanguages"
-          function Probe($name) {
-            "== $name | " + (& target/debug/diffround.exe inbox now --demo | Select-Object -First 1)
-            pwsh -NoProfile -Command '(Get-UICulture).Name'
-          }
-          Get-ChildItem $mui | Out-String
-          Probe start
-          if ("${{ matrix.method }}" -eq "registered") {
-            Copy-Item "$mui\en-US" "$mui\pt-BR" -Recurse
-            Set-ItemProperty "$mui\pt-BR" LCID -Type DWord -Value 0x416
-          } else {
-            $time = Measure-Command { Install-Language pt-BR | Out-Default }
-            "install: $($time.TotalSeconds)s"
-          }
-          Get-ChildItem $mui | Out-String
-          Probe available
-          Set-ItemProperty $desktop PreferredUILanguages -Type MultiString -Value pt-BR
-          Probe selected
-          Set-WinUILanguageOverride -Language pt-BR
-          Probe override
+          target/debug/diffround --help | grep -F "Your review queue"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            defaults write -g AppleLanguages -array pt-BR
+            target/debug/diffround --help | grep -F "Sua fila de revisão"
+          fi

@@ -82,7 +82,7 @@ Recompile o dashboard depois de alterar um catálogo compartilhado.
 ## O que o CI confere
 
 - **CI** verifica as duas variantes Rust, a interface Svelte, o site estático
-  e as imagens da CLI.
+  e as imagens da CLI. Também testa a CLI no Windows e no macOS.
 - **Demos** refaz as imagens do dashboard (`docs/demo/dashboard*`) com
   Playwright e ffmpeg e, na `main`, faz o commit delas sozinho. Também roda
   `scripts/layout-check.ts`, que abre cada tela e janela de 1440px a 360px e
