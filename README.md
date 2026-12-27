@@ -10,8 +10,9 @@ agent without posting comments or changing anything on the Git host.
 
 ## Quick start
 
-With `diffround` on your `PATH`, try the sample queue. The first command
-works without a server. The second opens the dashboard in your browser.
+[Install a prebuilt package](#install-a-prebuilt-package), then try the sample
+queue in the same terminal. The first command works without a server. The
+second opens the dashboard in your browser.
 
 ```sh
 diffround inbox now --demo
@@ -37,6 +38,63 @@ DIFFROUND_LANG=pt-BR diffround inbox now --demo
 In the dashboard, use **Language** to choose **EN** or **PT-BR**. Your browser
 remembers your choice. PR titles and other repository data keep their original
 language.
+
+## Install a prebuilt package
+
+The [v0.9.0 release](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
+has packages with the CLI and dashboard in one executable. The commands below
+download a package, check its SHA-256, and extract it into the current folder.
+They change `PATH` only for the current terminal. To keep `diffround`
+available, add the extracted folder to your `PATH`.
+
+**Windows (x86_64, PowerShell)**
+
+```powershell
+$name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
+$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
+$expected = (Get-Content "$name.tar.gz.sha256").Split(" ")[0]
+if ((Get-FileHash "$name.tar.gz").Hash -eq $expected) { tar -xzf "$name.tar.gz" } else { Write-Error "SHA-256 mismatch" }
+$env:Path = "$PWD\$name;$env:Path"
+diffround --version
+```
+
+**macOS**
+
+These commands are for Apple Silicon. On an Intel Mac, replace `aarch64`
+with `x86_64` in the first line.
+
+```sh
+name="diffround-v0.9.0-aarch64-apple-darwin"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
+shasum -a 256 -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
+export PATH="$PWD/$name:$PATH"
+diffround --version
+```
+
+**Linux (x86_64 and ARM64)**
+
+The packages require glibc 2.39 or later and OpenSSL 3, as in Ubuntu 24.04.
+On older distributions, [install from source](#install-from-source).
+
+```sh
+name="diffround-v0.9.0-$(uname -m)-unknown-linux-gnu"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
+curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
+sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
+export PATH="$PWD/$name:$PATH"
+diffround --version
+```
+
+The executables have no Windows code signature or Apple notarization. Your
+system may show a warning, especially if you download them with a browser.
+The archives do have a build provenance attestation. To check it with the
+[GitHub CLI](https://cli.github.com/), use the name of the file you downloaded.
+
+```sh
+gh attestation verify archive.tar.gz --repo fabiohk/diffround
+```
 
 ## Install from source
 
