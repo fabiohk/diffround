@@ -23,7 +23,8 @@ JSON. Both `brief` and `explain` return text by default and accept `--json`.
 Choose a language for one command with `--lang en` or `--lang pt-BR`. Set
 `DIFFROUND_LANG` to keep that preference across commands. Otherwise, DiffRound
 uses your system locale and falls back to English. Command names and flags stay
-the same in both languages.
+the same in both languages. v0.9.0 does not detect the display language on
+Windows, or on macOS when `LANG` is not set, so choose one there.
 
 ```sh
 diffround inbox now --demo --lang pt-BR

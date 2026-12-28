@@ -28,8 +28,8 @@ listens only on `127.0.0.1`. Press Ctrl+C to stop it.
 The CLI detects your system language and the dashboard uses your browser
 language. Both fall back to English. Set `DIFFROUND_LANG` to `en` or `pt-BR`
 for the CLI and its agent prompts. Use `--lang` to override that setting
-for a single command. On Windows, v0.9.0 does not detect the system language
-and starts in English unless you set one.
+for a single command. v0.9.0 does not detect the display language on Windows, or
+on macOS when `LANG` is not set. There it starts in English unless you set one.
 
 ```sh
 diffround inbox now --demo --lang en
@@ -57,6 +57,11 @@ If every step works, they add it to `PATH` for the current terminal only. To
 keep `diffround` available, add the extracted folder to your `PATH`.
 
 **Windows (x86_64, PowerShell)**
+
+The package needs the
+[Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+Many PCs already have it. Install it if Windows reports that `VCRUNTIME140.dll`
+is missing.
 
 ```powershell
 $name = "diffround-v0.9.0-x86_64-pc-windows-msvc"

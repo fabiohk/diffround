@@ -23,7 +23,9 @@ enquanto `brief` e `explain` retornam texto por padrão e aceitam `--json`.
 Escolha o idioma de um comando com `--lang en` ou `--lang pt-BR`. Defina
 `DIFFROUND_LANG` para manter essa preferência entre comandos. Sem essas opções,
 o DiffRound usa o idioma do sistema e, se não houver tradução, usa o inglês.
-Os comandos e as opções são os mesmos nos dois idiomas.
+Os comandos e as opções são os mesmos nos dois idiomas. A v0.9.0 não detecta o
+idioma de exibição no Windows, nem no macOS sem a variável `LANG`. Nesses casos,
+escolha o idioma.
 
 ```sh
 diffround inbox now --demo --lang pt-BR
