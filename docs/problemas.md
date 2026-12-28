@@ -20,6 +20,6 @@
 - **Invalid or inaccessible connection settings**. Your profile's
   `connections.json` must be a regular file no larger than 16 KB. Restrict
   access to your account with `chmod 600`.
-- **A PR is missing from Now**. Check **Out of queue** for the reason.
+- **A PR is missing from Now**. Check **Watching** and **Out of queue** for the reason.
   When the review history is incomplete or new commits can't be verified,
   DiffRound won't guess whether a PR needs a first review or another look.
