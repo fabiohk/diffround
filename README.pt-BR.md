@@ -28,7 +28,8 @@ O servidor escuta apenas em `127.0.0.1`. Use Ctrl+C para encerrá-lo.
 A CLI usa o idioma do sistema e o dashboard usa o do navegador. Se o idioma
 não for compatível, o DiffRound usa inglês. Para escolher o idioma da CLI e das
 instruções para agentes, use `--lang` em um comando ou defina `DIFFROUND_LANG`
-no ambiente. A opção da linha de comando tem prioridade.
+no ambiente. A opção da linha de comando tem prioridade. No Windows, a v0.9.0
+não detecta o idioma do sistema e abre em inglês se você não escolher outro.
 
 ```sh
 diffround inbox now --demo --lang pt-BR
@@ -48,7 +49,7 @@ permanecem no idioma original.
 
 ## Instalar o pacote pronto
 
-A [versão v0.9.1](https://github.com/fabiohk/diffround/releases/tag/v0.9.1)
+A [versão v0.9.0](https://github.com/fabiohk/diffround/releases/tag/v0.9.0)
 tem pacotes com CLI e dashboard em um executável. Os comandos abaixo baixam o
 pacote, conferem o SHA-256 e extraem os arquivos na pasta atual. Se tudo
 der certo, alteram o `PATH` só no terminal aberto. Para manter o `diffround`
@@ -57,8 +58,8 @@ disponível, adicione a pasta extraída ao seu `PATH`.
 **Windows (x86_64, PowerShell)**
 
 ```powershell
-$name = "diffround-v0.9.1-x86_64-pc-windows-msvc"
-$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.1"
+$name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
+$url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
 curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
 if ($? -and (Get-FileHash "$name.tar.gz").Hash -eq (Get-Content "$name.tar.gz.sha256").Split(" ")[0]) {
   tar -xzf "$name.tar.gz"
@@ -75,8 +76,8 @@ Estes comandos são para Apple Silicon. Em um Mac com Intel, troque `aarch64`
 por `x86_64` na primeira linha.
 
 ```sh
-name="diffround-v0.9.1-aarch64-apple-darwin"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
+name="diffround-v0.9.0-aarch64-apple-darwin"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   shasum -a 256 -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
@@ -90,8 +91,8 @@ Os pacotes exigem glibc 2.39 ou mais recente e OpenSSL 3, como no Ubuntu 24.04.
 Em distribuições mais antigas, [instale a partir do código](#instalar-a-partir-do-código).
 
 ```sh
-name="diffround-v0.9.1-$(uname -m)-unknown-linux-gnu"
-url="https://github.com/fabiohk/diffround/releases/download/v0.9.1"
+name="diffround-v0.9.0-$(uname -m)-unknown-linux-gnu"
+url="https://github.com/fabiohk/diffround/releases/download/v0.9.0"
 curl -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256" &&
   sha256sum -c "$name.tar.gz.sha256" &&
   tar -xzf "$name.tar.gz" &&
