@@ -67,7 +67,7 @@ is missing.
 $name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
 $url = "https://github.com/fabiohk/diffround/releases/download/v0.9.0"
 curl.exe -fLO "$url/$name.tar.gz" -O "$url/$name.tar.gz.sha256"
-if ($? -and (Get-FileHash "$name.tar.gz").Hash -eq (Get-Content "$name.tar.gz.sha256").Split(" ")[0]) {
+if ($? -and (Get-FileHash "$name.tar.gz" -ea 0).Hash -eq "$(Get-Content "$name.tar.gz.sha256" -ea 0)".Split(" ")[0]) {
   tar -xzf "$name.tar.gz"
   if ($?) {
     & "$PWD\$name\diffround.exe" --version
