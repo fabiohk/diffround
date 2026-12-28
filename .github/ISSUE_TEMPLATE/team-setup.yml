@@ -1,0 +1,44 @@
+name: Setup help for a team · Ajuda para configurar em equipe
+description: Tell us how your team reviews code if you want help setting up DiffRound. Conte como sua equipe revisa código se quiser ajuda para configurar o DiffRound.
+title: "[Team setup] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write in English or Portuguese. DiffRound is free. Setup help for teams would be a paid service, and it is not available yet. This form registers your interest and commits neither side to anything. Any reply will be posted here.
+
+        This issue is public. Leave out contact details, tokens and private company or repository names.
+
+        Escreva em português ou inglês. O DiffRound é gratuito. A ajuda para configurar em equipe seria um serviço pago e ainda não está disponível. Este formulário registra seu interesse, sem compromisso para nenhum dos lados. Se houver resposta, ela será publicada aqui.
+
+        Esta issue é pública. Não inclua contatos, tokens nem nomes privados de empresas ou repositórios.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to improve in your team's reviews? · O que você quer melhorar nas revisões da equipe?
+    validations:
+      required: true
+  - type: checkboxes
+    id: providers
+    attributes:
+      label: Where are your repositories? · Onde ficam os repositórios?
+      description: Self-managed servers are not supported. Servidores próprios não são compatíveis.
+      options:
+        - label: GitHub.com
+        - label: GitLab.com
+        - label: Bitbucket Cloud
+  - type: dropdown
+    id: size
+    attributes:
+      label: How many people review code? · Quantas pessoas revisam código?
+      options:
+        - 1–5
+        - 6–10
+        - 11+
+    validations:
+      required: true
+  - type: input
+    id: systems
+    attributes:
+      label: Which systems does the team use? · Quais sistemas a equipe usa?
+      placeholder: Windows, macOS, Ubuntu 24.04
