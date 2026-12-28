@@ -21,5 +21,5 @@
   `connections.json` do perfil precisa ser um arquivo comum, legível só por
   você (`chmod 600`), com até 16 KB.
 - **Um PR não aparece em Agora**: com histórico de reviews incompleto ou
-  sem prova de commits novos, ele fica em **Fora da fila** com o motivo,
-  em vez de aparecer como primeira revisão ou retorno.
+  sem prova de commits novos, ele fica em **Acompanhando** ou **Fora da fila**
+  com o motivo, em vez de aparecer como primeira revisão ou retorno.
