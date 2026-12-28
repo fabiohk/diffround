@@ -162,6 +162,12 @@ diffround open next --agent codex     # Prepare an agent command for the next re
 - [Snapshot v1 JSON format](docs/snapshot.md)
 - [Architecture](ARCHITECTURE.md) and [MCP setup](HARNESS.md)
 
+## Feedback and help for teams
+
+[Send feedback or report a problem](https://github.com/fabiohk/diffround/issues/new?template=feedback.yml). If you want help setting up
+DiffRound with your team, [tell us how you review code](https://github.com/fabiohk/diffround/issues/new?template=team-setup.yml).
+Both forms create public issues, so leave out private information.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -163,6 +163,12 @@ diffround open next --agent codex     # comando pronto pra revisar com um agente
 - [Snapshot v1](docs/snapshot.pt-BR.md): o formato JSON da fila.
 - [Arquitetura](ARCHITECTURE.pt-BR.md) e [MCP](HARNESS.pt-BR.md).
 
+## Feedback e ajuda para equipes
+
+[Envie feedback ou relate um problema](https://github.com/fabiohk/diffround/issues/new?template=feedback.yml). Se quiser ajuda para
+configurar o DiffRound com a sua equipe, [conte como vocês revisam código](https://github.com/fabiohk/diffround/issues/new?template=team-setup.yml).
+Os dois formulários criam issues públicas. Não inclua informações privadas.
+
 ## Contribuir
 
 Veja [CONTRIBUTING.md](CONTRIBUTING.pt-BR.md).
