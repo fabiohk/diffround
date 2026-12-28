@@ -1,12 +1,17 @@
 // Exercise the binary extracted from the release archive with an empty profile.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dashboard, profile } from './native-demo.ts';
 
 const version = process.argv[2];
 assert.ok(version, 'Pass the Cargo package version');
 const executable = resolve(process.env.DIFFROUND_BIN!);
+if (process.platform === 'win32') {
+  const runtime = readFileSync(executable, 'latin1').match(/(?:vcruntime|msvcp)\w*\.dll/i);
+  assert.equal(runtime, null, `${runtime?.[0]} would need the Visual C++ Redistributable`);
+}
 const { env, cleanup } = profile();
 try {
   const run = (...args: string[]) =>
