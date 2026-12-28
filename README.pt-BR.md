@@ -28,8 +28,9 @@ O servidor escuta apenas em `127.0.0.1`. Use Ctrl+C para encerrá-lo.
 A CLI usa o idioma do sistema e o dashboard usa o do navegador. Se o idioma
 não for compatível, o DiffRound usa inglês. Para escolher o idioma da CLI e das
 instruções para agentes, use `--lang` em um comando ou defina `DIFFROUND_LANG`
-no ambiente. A opção da linha de comando tem prioridade. No Windows, a v0.9.0
-não detecta o idioma do sistema e abre em inglês se você não escolher outro.
+no ambiente. A opção da linha de comando tem prioridade. A v0.9.0
+não detecta o idioma de exibição no Windows, nem no macOS sem a variável `LANG`.
+Nesses casos, abre em inglês se você não escolher outro.
 
 ```sh
 diffround inbox now --demo --lang pt-BR
@@ -56,6 +57,11 @@ der certo, alteram o `PATH` só no terminal aberto. Para manter o `diffround`
 disponível, adicione a pasta extraída ao seu `PATH`.
 
 **Windows (x86_64, PowerShell)**
+
+O pacote precisa do
+[Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/pt-br/cpp/windows/latest-supported-vc-redist).
+Muitos PCs já o têm. Instale-o se o Windows avisar que falta a
+`VCRUNTIME140.dll`.
 
 ```powershell
 $name = "diffround-v0.9.0-x86_64-pc-windows-msvc"
